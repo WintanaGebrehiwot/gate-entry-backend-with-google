@@ -1,98 +1,77 @@
-Here is a professional `README.md` tailored for your **gate_entry** project. It covers setup, environment configuration, and common Docker commands.
+# Device Entry/Exit Management System (Backend)
 
----
+[cite_start]A centralized, automated system developed in **Go** to register, approve, verify, and track devices entering or leaving the organization[cite: 4, 48]. [cite_start]This solution replaces manual Excel-based verification with a secure, QR-code-driven workflow[cite: 6].
 
-# Gate Entry Backend
+## 🏗️ System Architecture
 
-A robust Go-based backend service integrated with PostgreSQL, designed to handle gate entry management. This project is fully containerized using Docker for consistent development and deployment.
+[cite_start]The backend is built using a clean, layered architecture to support four main modules[cite: 13, 14]:
+* [cite_start]**Employee Portal**: Device registration and status tracking[cite: 15, 18].
+* [cite_start]**Admin Portal**: System management and audit reporting[cite: 15, 43].
+* [cite_start]**Security Manager Portal**: Approval workflows and guard assignments[cite: 15, 24].
+* [cite_start]**Mobile Scanner App**: Real-time QR scanning and movement logging[cite: 15, 32].
 
 ## 🚀 Tech Stack
 
-* **Language:** [Go (Golang) 1.22+](https://golang.org/)
-* **Database:** [PostgreSQL (Latest)](https://www.postgresql.org/)
-* **Orchestration:** [Docker Compose](https://docs.docker.com/compose/)
-* **Driver:** `github.com/lib/pq`
-
----
+* [cite_start]**Language**: [Go 1.26.1+](https://golang.org/) 
+* **ORM**: [GORM](https://gorm.io/) (Object-Relational Mapping)
+* **Database**: [PostgreSQL 18+](https://www.postgresql.org/)
+* **Containerization**: Docker & Docker Compose
 
 ## 🛠️ Getting Started
 
-### Prerequisites
-* [Docker](https://www.docker.com/get-started) installed on your machine.
-* [Go](https://golang.org/doc/install) installed locally (optional, for local linting/testing).
-
-### 1. Clone the Repository
-```bash
-git clone https://github.com/your-username/gate-entry-backend.git
-cd gate-entry-backend
+### 1. Project Setup
+Ensure your folder structure matches the expected Go layout:
+```text
+gate-entry-backend/
+├── cmd/api/main.go          # Server entry point & GORM Init
+├── internal/
+│   └── models/models.go     # GORM Schemas (User, Device, Guard, Logs)
+├── .env                     # Environment Secrets
+├── Dockerfile               # Multi-stage build
+└── docker-compose.yaml      # Orchestration
 ```
 
-### 2. Configure Environment Variables
-The project uses an `.env` file for configuration. Create one in the root directory:
-```bash
-touch .env
-```
-Add the following content:
+### 2. Environment Configuration
+Create a `.env` file in the root directory:
 ```env
-# Database
+# Database Credentials
 DB_HOST=db
 DB_PORT=5432
 DB_USER=admin
 DB_PASSWORD=gate_password_123
 DB_NAME=gate_entry_db
 
-# Application
+# App Configuration
 APP_PORT=8080
 ```
 
-### 3. Initialize Go Modules
-If you haven't already, install the necessary dependencies:
-```bash
-go mod init gate_entry
-go mod tidy
-```
-
-### 4. Run with Docker Compose
-To build the images and start both the Go application and the PostgreSQL database:
+### 3. Execution
+To initialize the database, run auto-migrations, and start the API:
 ```bash
 docker compose up --build
 ```
 
+## 📊 Database Schema (Auto-Migrated)
+
+The system automatically manages the following core entities via GORM:
+* [cite_start]**Users**: Supports Roles (Employee, Security Manager, Admin)[cite: 15].
+* [cite_start]**Devices**: Tracks Brand, Model, Serial Number, and Approval Status[cite: 19, 22].
+* [cite_start]**Guards**: Manages IDs, gate assignments, and active status[cite: 29].
+* [cite_start]**Movement Logs**: Records every IN/OUT action with timestamps[cite: 40].
+
+## 🔒 Security Features
+
+* [cite_start]**Domain Restriction**: Employees must register using the bank's domain email[cite: 8, 18].
+* [cite_start]**QR Management**: QR codes are only generated upon Manager approval[cite: 26, 42].
+* [cite_start]**Audit Trails**: Full logging of guard inspections and device movements[cite: 11, 12].
+
 ---
-
-## 📂 Project Structure
-
-```text
-.
-├── cmd/                # Entry points (if applicable)
-├── main.go             # Application entry point & DB connection logic
-├── Dockerfile          # Multi-stage build for Go
-├── compose.yaml        # Docker services orchestration
-├── .env                # Secret management (not tracked by Git)
-└── go.mod              # Go dependencies
+[cite_start]**Note**: This backend is designed to interface with a **Next.js** frontend and a **React Native** mobile application[cite: 48].
 ```
 
----
+### Quick Commands for your Workflow:
+* **Check if DB Migrated**: `docker compose exec db psql -U admin -d gate_entry_db -c "\dt"`
+* **Follow App Logs**: `docker compose logs -f app`
+* **Restart everything clean**: `docker compose down -v && docker compose up --build`
 
-## ⚙️ Development Commands
-
-| Task | Command |
-| :--- | :--- |
-| **Start Services** | `docker compose up -d` |
-| **Stop Services** | `docker compose down` |
-| **View Logs** | `docker compose logs -f app` |
-| **Rebuild App** | `docker compose up --build app` |
-| **Reset Database** | `docker compose down -v` (Warning: Deletes data) |
-
----
-
-## 🔌 Database Connection
-The application includes a **retry mechanism** in `main.go`. If the database is not ready immediately, the app will wait 2 seconds and retry (up to 10 attempts) before failing. This ensures smooth startup during container orchestration.
-
-## 📝 License
-This project is licensed under the MIT License.
-
----
-
-### Pro-Tip:
-> When running in production, ensure you change the `DB_PASSWORD` in your `.env` file and never commit the `.env` file to your version control system (Git).
+Since the backend is now "Operational" and the structure is documented, should we implement the **User Registration** logic to enforce that bank domain email requirement?
