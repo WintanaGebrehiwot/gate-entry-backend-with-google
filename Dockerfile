@@ -4,8 +4,9 @@ WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-# Adjust the path below if your main.go is in a subfolder
-RUN CGO_ENABLED=0 GOOS=linux go build -o gate_entry_bin .
+
+# Change the path from "." to "./cmd/api/main.go"
+RUN CGO_ENABLED=0 GOOS=linux go build -o gate_entry_bin ./cmd/api/main.go
 
 # Final Stage
 FROM alpine:latest
