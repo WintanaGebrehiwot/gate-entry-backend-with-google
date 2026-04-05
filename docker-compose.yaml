@@ -1,0 +1,44 @@
+services:
+  db:
+    image: postgres:latest
+    container_name: gate_entry_db
+    restart: always
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: gate_password_123
+      POSTGRES_DB: gate_entry_db
+    ports:
+      - "5431:5432"
+    volumes:
+      # Updated path for Postgres 18+ compatibility
+      - gate_entry_pgdata:/var/lib/postgresql/
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d gate_entry_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - gate_entry_net
+
+  app:
+    build: 
+      context: .
+      dockerfile: Dockerfile
+    container_name: gate_entry_app
+    ports:
+      - "8080:8080"
+    # This automatically loads all variables from your .env file into this container
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - gate_entry_net
+
+volumes:
+  gate_entry_pgdata:
+
+networks:
+  gate_entry_net:
+    driver: bridge
