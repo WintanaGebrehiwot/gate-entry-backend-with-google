@@ -1,40 +1,46 @@
-# Device Entry/Exit Management System (Backend)
+# 📱 Device Entry/Exit Management System (Backend)
 
-[cite_start]A centralized, automated system developed in **Go** to register, approve, verify, and track devices entering or leaving the organization[cite: 4, 48]. [cite_start]This solution replaces manual Excel-based verification with a secure, QR-code-driven workflow[cite: 6].
+A centralized, automated system developed in **Go** to register, approve, verify, and track devices entering or leaving the organization. This solution replaces manual verification with a secure, **JWT-authorized** and **QR-code-driven** workflow.
 
 ## 🏗️ System Architecture
 
-[cite_start]The backend is built using a clean, layered architecture to support four main modules[cite: 13, 14]:
-* [cite_start]**Employee Portal**: Device registration and status tracking[cite: 15, 18].
-* [cite_start]**Admin Portal**: System management and audit reporting[cite: 15, 43].
-* [cite_start]**Security Manager Portal**: Approval workflows and guard assignments[cite: 15, 24].
-* [cite_start]**Mobile Scanner App**: Real-time QR scanning and movement logging[cite: 15, 32].
+The backend follows a modular, middleware-driven architecture using the **Chi Router**:
+* **Auth Module**: Multi-role registration (Employee/Guard) with domain-restricted signup.
+* **JWT Service**: Dual-token system (15m Access Token / 7d Refresh Token).
+* **Device Module**: CRUD for hardware registration and status tracking.
+* **Admin/Manager Module**: RBAC-protected endpoints for device reviews and guard activation.
+* **Scanning Module**: Gate-side verification and movement logging.
 
 ## 🚀 Tech Stack
 
-* [cite_start]**Language**: [Go 1.26.1+](https://golang.org/) 
-* **ORM**: [GORM](https://gorm.io/) (Object-Relational Mapping)
+* **Language**: [Go 1.26+](https://golang.org/)
+* **Router**: [Chi v5](https://github.com/go-chi/chi) (Lightweight & Idiomatic)
+* **ORM**: [GORM](https://gorm.io/)
 * **Database**: [PostgreSQL 18+](https://www.postgresql.org/)
+* **Security**: [JWT-Go v5](https://github.com/golang-jwt/jwt) & Bcrypt
 * **Containerization**: Docker & Docker Compose
 
-## 🛠️ Getting Started
+## 🛠️ Project Structure
 
-### 1. Project Setup
-Ensure your folder structure matches the expected Go layout:
 ```text
 gate-entry-backend/
-├── cmd/api/main.go          # Server entry point & GORM Init
+├── cmd/api/main.go          # Entry point, Chi Router & DB Init
 ├── internal/
-│   └── models/models.go     # GORM Schemas (User, Device, Guard, Logs)
-├── .env                     # Environment Secrets
+│   ├── auth/                # JWT Generation & Refresh logic
+│   ├── handlers/            # HTTP Controller logic (Login, Register, etc.)
+│   ├── middleware/          # JWT Auth & Role-Based Access Control (RBAC)
+│   └── models/              # GORM Schemas & Database Entities
+├── .env                     # Environment Secrets (JWT_SECRET, DB_URL)
 ├── Dockerfile               # Multi-stage build
-└── docker-compose.yaml      # Orchestration
+└── docker-compose.yaml      # Service Orchestration
 ```
 
-### 2. Environment Configuration
-Create a `.env` file in the root directory:
+## ⚙️ Environment Configuration
+
+Create a `.env` file in the root directory. **Note:** The `JWT_SECRET` must be set for the server to validate tokens.
+
 ```env
-# Database Credentials
+# Database Configuration
 DB_HOST=db
 DB_PORT=5432
 DB_USER=admin
@@ -43,35 +49,46 @@ DB_NAME=gate_entry_db
 
 # App Configuration
 APP_PORT=8080
+
+# Security
+JWT_SECRET=your_super_secret_bank_key_2026
 ```
 
-### 3. Execution
-To initialize the database, run auto-migrations, and start the API:
+## 🚦 Getting Started
+
+### 1. Execution
+Initialize the database, run auto-migrations, and start the API:
 ```bash
 docker compose up --build
 ```
 
-## 📊 Database Schema (Auto-Migrated)
-
-The system automatically manages the following core entities via GORM:
-* [cite_start]**Users**: Supports Roles (Employee, Security Manager, Admin)[cite: 15].
-* [cite_start]**Devices**: Tracks Brand, Model, Serial Number, and Approval Status[cite: 19, 22].
-* [cite_start]**Guards**: Manages IDs, gate assignments, and active status[cite: 29].
-* [cite_start]**Movement Logs**: Records every IN/OUT action with timestamps[cite: 40].
+### 2. Seeding
+Initialize the system roles and gates:
+* **Essential Data**: `POST /api/v1/seed/essential`
+* **Test Data**: `POST /api/v1/seed/test-data`
 
 ## 🔒 Security Features
 
-* [cite_start]**Domain Restriction**: Employees must register using the bank's domain email[cite: 8, 18].
-* [cite_start]**QR Management**: QR codes are only generated upon Manager approval[cite: 26, 42].
-* [cite_start]**Audit Trails**: Full logging of guard inspections and device movements[cite: 11, 12].
+* **Domain Restriction**: Employee signup is strictly restricted to `@bankdomain.com` emails.
+* **RBAC (Role-Based Access Control)**: Middleware ensures only Admins can approve devices and only Guards can log movements.
+* **Token Rotation**: Implements Refresh Tokens to maintain security without forcing frequent re-logins.
+* **Audit Trails**: Every administrative action and device movement is logged for compliance.
+
+## 📡 API Endpoints (Snapshot)
+
+| Category | Endpoint | Method | Auth |
+| :--- | :--- | :--- | :--- |
+| **Auth** | `/api/v1/auth/login` | `POST` | Public |
+| **Auth** | `/api/v1/auth/refresh` | `POST` | Refresh Token |
+| **Device** | `/api/v1/devices/register` | `POST` | Employee |
+| **Admin** | `/api/v1/admin/review` | `POST` | Admin/Manager |
+| **Scan** | `/api/v1/scan/verify` | `POST` | Guard |
 
 ---
-[cite_start]**Note**: This backend is designed to interface with a **Next.js** frontend and a **React Native** mobile application[cite: 48].
-```
 
-### Quick Commands for your Workflow:
-* **Check if DB Migrated**: `docker compose exec db psql -U admin -d gate_entry_db -c "\dt"`
+### 💡 Developer Cheat Sheet
 * **Follow App Logs**: `docker compose logs -f app`
-* **Restart everything clean**: `docker compose down -v && docker compose up --build`
+* **Access Database**: `docker compose exec db psql -U admin -d gate_entry_db`
+* **Reset Environment**: `docker compose down -v && docker compose up --build`
 
-Since the backend is now "Operational" and the structure is documented, should we implement the **User Registration** logic to enforce that bank domain email requirement?
+---
