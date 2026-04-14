@@ -8,10 +8,11 @@ services:
       POSTGRES_PASSWORD: gate_password_123
       POSTGRES_DB: gate_entry_db
     ports:
-      - "5431:5432"
+      - "4555:5432"
     volumes:
       # Updated path for Postgres 18+ compatibility
       - gate_entry_pgdata:/var/lib/postgresql/
+      - ./init.sql:/docker-entrypoint-initdb.d/01-init.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U admin -d gate_entry_db"]
       interval: 5s
@@ -28,8 +29,16 @@ services:
     ports:
       - "8080:8080"
     # This automatically loads all variables from your .env file into this container
-    env_file:
-      - .env
+    # env_file:
+    #   - .env
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: admin
+      DB_PASSWORD: gate_password_123
+      DB_NAME: gate_entry_db
+      APP_PORT: 8080
+      JWT_SECRET: super_secret
     depends_on:
       db:
         condition: service_healthy
