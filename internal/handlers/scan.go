@@ -1,80 +1,137 @@
 package handlers
 
 import (
-	"encoding/json"
-	"gate_entry/internal/models"
 	"net/http"
+	"time"
+	"context"  
+	
+	"gate_entry/internal/middleware"
+	"gate_entry/internal/models"
+	"gate_entry/internal/repository"
 
-	"gorm.io/gorm"
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
-// 1. RegisterGuard - POST /api/v1/guards/register
-func RegisterGuard(db *gorm.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var guard models.Guard
-		json.NewDecoder(r.Body).Decode(&guard)
-		guard.IsActive = false // Requires Admin activation
-		db.Create(&guard)
-		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(guard)
-	}
+type ScanRequest struct {
+	DeviceQRToken string `json:"device_qr_token" binding:"required"`
+	GateID        string `json:"gate_id" binding:"required,uuid"`
 }
 
-// 2. ActivateGuard - PUT /api/v1/admin/guards/active
-func ActivateGuard(db *gorm.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			GuardID  uint
-			IsActive bool
+func ProcessScanHandler(
+	scanRepo repository.ScanEventRepository,
+	deviceRepo repository.DeviceRepository,
+	userRepo repository.UserRepository,
+	visitRepo repository.VisitRepository,
+) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		guardIDStr, ok := middleware.GetUserID(c)
+		if !ok {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+			return
 		}
-		json.NewDecoder(r.Body).Decode(&req)
-		db.Model(&models.Guard{}).Where("id = ?", req.GuardID).Update("is_active", req.IsActive)
-		w.WriteHeader(http.StatusOK)
-	}
-}
+		guardID, _ := uuid.Parse(guardIDStr)
 
-// 3. VerifyQR - POST /api/v1/scan/verify
-// Decodes QR and checks if the device is 'approved'
-func VerifyQR(db *gorm.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			QRData  string
-			GuardID uint
-			GateID  uint
+		var req ScanRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
 		}
-		json.NewDecoder(r.Body).Decode(&req)
+		gateID, _ := uuid.Parse(req.GateID)
 
-		var device models.Device
-		// Only fetch if approved. If pending or rejected, this will fail.
-		err := db.Preload("Owner").Where("qr_code_data = ? AND status = ?", req.QRData, "approved").First(&device).Error
+		// Find device by QR token
+		device, err := deviceRepo.GetByQRToken(c.Request.Context(), req.DeviceQRToken)
+		if err != nil || device == nil {
+			recordScan(scanRepo, nil, nil, guardID, gateID, "scan", false, "Device not found")
+			c.JSON(http.StatusNotFound, gin.H{"error": "Device not found", "allowed": false})
+			return
+		}
 
-		if err != nil {
-			// Phase 7 Metrics: Log the unauthorized attempt
-			db.Create(&models.UnauthorizedScan{
-				GuardID:       req.GuardID,
-				GateID:        req.GateID,
-				ScannedData:   req.QRData,
-				FailureReason: "Invalid QR or Device Not Approved",
+		// Check device status
+		if device.Status != "approved" {
+			reason := "Device is not approved"
+			recordScan(scanRepo, &device.ID, nil, guardID, gateID, "scan", false, reason)
+			c.JSON(http.StatusForbidden, gin.H{"error": reason, "allowed": false})
+			return
+		}
+
+		// Determine owner type and check access
+		var userID *uuid.UUID
+		allowed := false
+		failureReason := ""
+
+		switch device.OwnerType {
+		case "employee":
+			// Find user
+			user, err := userRepo.GetByID(c.Request.Context(), device.OwnerID)
+			if err != nil || user == nil || !user.IsActive {
+				failureReason = "User not found or inactive"
+			} else {
+				userID = &user.ID
+				// Employee always allowed if active and device approved
+				allowed = true
+			}
+		case "visitor":
+			visitorID := device.OwnerID
+			// Check active visit
+			visits, err := visitRepo.GetActiveVisits(c.Request.Context(), visitorID)
+			if err != nil || len(visits) == 0 {
+				failureReason = "No active visit found"
+			} else {
+				// Visitor allowed if any active visit exists
+				allowed = true
+				// userID stays nil for visitors (or we could set it to a special value)
+			}
+		default:
+			failureReason = "Unknown owner type"
+		}
+
+		// Record scan event
+		recordScan(scanRepo, &device.ID, userID, guardID, gateID, "scan", allowed, failureReason)
+
+		if allowed {
+			c.JSON(http.StatusOK, gin.H{
+				"allowed": true,
+				"device":  device,
+				"message": "Access granted",
 			})
-			http.Error(w, "Access Denied: Invalid or Unapproved Device", http.StatusUnauthorized)
-			return
+		} else {
+			c.JSON(http.StatusForbidden, gin.H{
+				"allowed": false,
+				"reason":  failureReason,
+			})
 		}
-
-		json.NewEncoder(w).Encode(device)
 	}
 }
 
-// 4. LogMovement - POST /api/v1/scan/log
-// Persists the IN/OUT action to the database
-func LogMovement(db *gorm.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var log models.MovementLog
-		if err := json.NewDecoder(r.Body).Decode(&log); err != nil {
-			http.Error(w, "Invalid log data", http.StatusBadRequest)
+func recordScan(scanRepo repository.ScanEventRepository, deviceID, userID *uuid.UUID, guardID, gateID uuid.UUID, action string, success bool, reason string) {
+	event := &models.ScanEvent{
+		DeviceID:      deviceID,
+		UserID:        userID,
+		GuardID:       guardID,
+		GateID:        gateID,
+		Action:        action,
+		IsSuccessful:  success,
+		FailureReason: reason,
+		Timestamp:     time.Now(),
+	}
+	_ = scanRepo.Create(context.Background(), event) // Background context to not block response
+}
+
+func ListScanEventsHandler(scanRepo repository.ScanEventRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		// Filter by query params: device_id, user_id, guard_id, gate_id, start, end
+		limit := 100
+		offset := 0
+		var events []models.ScanEvent
+		var err error
+
+		// For simplicity, return all recent events (could implement filtering later)
+		events, err = scanRepo.ListByTimeRange(c.Request.Context(), time.Now().Add(-24*time.Hour), time.Now(), limit, offset)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
-		db.Create(&log)
-		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(log)
+		c.JSON(http.StatusOK, events)
 	}
 }
