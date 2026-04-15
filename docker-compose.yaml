@@ -10,15 +10,30 @@ services:
     ports:
       - "4555:5432"
     volumes:
-      # Correct volume path for PostgreSQL 15+
+      # Correct data directory for PostgreSQL 15+
       - gate_entry_pgdata:/var/lib/postgresql/
-      # Optional: initialisation scripts
-      - ./init.sql:/docker-entrypoint-initdb.d/01-init.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U admin -d gate_entry_db"]
       interval: 5s
       timeout: 5s
       retries: 5
+    networks:
+      - gate_entry_net
+
+  migrate:
+    image: migrate/migrate
+    container_name: gate_entry_migrate
+    volumes:
+      - ./migrations:/migrations
+    command:
+      - "-path"
+      - "/migrations"
+      - "-database"
+      - "postgres://admin:gate_password_123@db:5432/gate_entry_db?sslmode=disable"
+      - "up"
+    depends_on:
+      db:
+        condition: service_healthy
     networks:
       - gate_entry_net
 
@@ -30,13 +45,14 @@ services:
     ports:
       - "8080:8080"
     environment:
-      # Full DSN for GORM / pgx
       DATABASE_URL: postgres://admin:gate_password_123@db:5432/gate_entry_db?sslmode=disable
       JWT_SECRET: super_secret_change_me_in_production
       PORT: 8080
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     networks:
       - gate_entry_net
 
