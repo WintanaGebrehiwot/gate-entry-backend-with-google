@@ -1,203 +1,270 @@
--- ======================================================
--- Complete schema + seed data for CBE Device Entry System
--- ======================================================
+-- init.sql
 
--- Drop tables in reverse dependency order (clean slate)
-DROP TABLE IF EXISTS audit_logs CASCADE;
-DROP TABLE IF EXISTS unauthorized_scans CASCADE;
-DROP TABLE IF EXISTS movement_logs CASCADE;
-DROP TABLE IF EXISTS devices CASCADE;
-DROP TABLE IF EXISTS guards CASCADE;
-DROP TABLE IF EXISTS users CASCADE;
-DROP TABLE IF EXISTS gates CASCADE;
-DROP TABLE IF EXISTS roles CASCADE;
-
--- ------------------------------------------------------
--- 1. Roles
--- ------------------------------------------------------
-CREATE TABLE roles (
-    id   SERIAL PRIMARY KEY,
-    name VARCHAR(50) UNIQUE NOT NULL
+-- 1. GATES
+CREATE TABLE IF NOT EXISTS gates (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    gate_name VARCHAR(100) NOT NULL,
+    location VARCHAR(255),
+    description TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
--- ------------------------------------------------------
--- 2. Gates
--- ------------------------------------------------------
-CREATE TABLE gates (
-    id          SERIAL PRIMARY KEY,
-    name        VARCHAR(100) UNIQUE NOT NULL,
-    description TEXT
+-- 2. USERS
+CREATE TABLE IF NOT EXISTS users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    full_name VARCHAR(255) NOT NULL,
+    phone_number VARCHAR(50),
+    profile_photo_url TEXT,
+    contact_email VARCHAR(255) UNIQUE,
+    role VARCHAR(50) NOT NULL,
+    permissions JSONB DEFAULT '{}',
+    is_active BOOLEAN DEFAULT TRUE,
+    employee_id VARCHAR(50) NOT NULL UNIQUE,
+    assigned_gate_id UUID,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    created_by UUID,
+    updated_by UUID,
+    CONSTRAINT fk_users_gate FOREIGN KEY (assigned_gate_id) REFERENCES gates(id),
+    CONSTRAINT fk_users_created_by FOREIGN KEY (created_by) REFERENCES users(id),
+    CONSTRAINT fk_users_updated_by FOREIGN KEY (updated_by) REFERENCES users(id)
 );
 
--- ------------------------------------------------------
--- 3. Users (employees, admins, security managers)
--- ------------------------------------------------------
-CREATE TABLE users (
-    id            SERIAL PRIMARY KEY,
-    full_name     VARCHAR(255) NOT NULL,
-    email         VARCHAR(255) UNIQUE NOT NULL,
-    password_hash VARCHAR(255) NOT NULL,
-    role_id       INT NOT NULL REFERENCES roles(id) ON DELETE RESTRICT,
-    profile_photo TEXT,
-    created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    deleted_at    TIMESTAMP NULL
+-- 3. VISITORS
+CREATE TABLE IF NOT EXISTS visitors (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    full_name VARCHAR(255) NOT NULL,
+    phone_number VARCHAR(20),
+    email VARCHAR(255),
+    company_name VARCHAR(255),
+    id_card_number VARCHAR(100),
+    is_blacklisted BOOLEAN DEFAULT FALSE,
+    blacklist_reason TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
--- ------------------------------------------------------
--- 4. Devices
--- ------------------------------------------------------
-CREATE TABLE devices (
-    id            SERIAL PRIMARY KEY,
-    owner_id      INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    brand         VARCHAR(100) NOT NULL,
-    model         VARCHAR(100) NOT NULL,
-    serial_number VARCHAR(100) UNIQUE NOT NULL,
-    mac_address   VARCHAR(100),
-    asset_tag     VARCHAR(100),
-    photo_front   TEXT NOT NULL,
-    photo_back    TEXT NOT NULL,
-    status        VARCHAR(20) DEFAULT 'pending',
-    reviewed_by   INT NULL REFERENCES users(id) ON DELETE SET NULL,
-    reject_reason TEXT,
-    qr_code_data  VARCHAR(255) UNIQUE,
-    created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+-- 4. DEVICES
+-- Note: owner_id is polymorphic (points to users or visitors), so no hard SQL FK constraint is added here
+-- as standard SQL does not support polymorphic FKs natively.
+CREATE TABLE IF NOT EXISTS devices (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_id UUID NOT NULL,
+    owner_type VARCHAR(20) NOT NULL, -- 'employee' or 'visitor'
+    device_type VARCHAR(50),
+    asset_tag VARCHAR(100) UNIQUE,
+    mac_address VARCHAR(17) UNIQUE,
+    pin_code VARCHAR(10),
+    brand VARCHAR(100),
+    model VARCHAR(100),
+    serial_number VARCHAR(100),
+    qr_token VARCHAR(255) UNIQUE,
+    front_photo_url TEXT,
+    back_photo_url TEXT,
+    status VARCHAR(50) DEFAULT 'pending_approval',
+    approved_by UUID,
+    approved_at TIMESTAMP WITH TIME ZONE,
+    rejection_reason TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    created_by UUID,
+    updated_by UUID,
+    CONSTRAINT fk_devices_approved_by FOREIGN KEY (approved_by) REFERENCES users(id),
+    CONSTRAINT fk_devices_created_by FOREIGN KEY (created_by) REFERENCES users(id),
+    CONSTRAINT fk_devices_updated_by FOREIGN KEY (updated_by) REFERENCES users(id)
 );
 
--- ------------------------------------------------------
--- 5. Guards
--- ------------------------------------------------------
-CREATE TABLE guards (
-    id            SERIAL PRIMARY KEY,
-    guard_ext_id  VARCHAR(50) UNIQUE NOT NULL,
-    full_name     VARCHAR(255) NOT NULL,
-    phone_number  VARCHAR(20),
-    gate_id       INT NULL REFERENCES gates(id) ON DELETE SET NULL,
-    profile_photo TEXT,
-    is_active     BOOLEAN DEFAULT false,
-    created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+-- 5. VISITS
+CREATE TABLE IF NOT EXISTS visits (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    visitor_id UUID NOT NULL,
+    purpose TEXT,
+    valid_from TIMESTAMP WITH TIME ZONE NOT NULL,
+    valid_until TIMESTAMP WITH TIME ZONE NOT NULL,
+    status VARCHAR(20) DEFAULT 'active',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_visits_visitor FOREIGN KEY (visitor_id) REFERENCES visitors(id)
 );
 
--- ------------------------------------------------------
--- 6. Movement Logs
--- ------------------------------------------------------
-CREATE TABLE movement_logs (
-    id          SERIAL PRIMARY KEY,
-    device_id   INT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
-    employee_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    guard_id    INT NOT NULL REFERENCES guards(id) ON DELETE CASCADE,
-    gate_id     INT NOT NULL REFERENCES gates(id) ON DELETE CASCADE,
-    action      VARCHAR(10) NOT NULL CHECK (action IN ('IN', 'OUT')),
-    timestamp   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+-- 6. SCAN EVENTS
+CREATE TABLE IF NOT EXISTS scan_events (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    device_id UUID,
+    user_id UUID,
+    guard_id UUID NOT NULL,
+    gate_id UUID NOT NULL,
+    action VARCHAR(10) NOT NULL,
+    is_successful BOOLEAN DEFAULT TRUE,
+    failure_reason TEXT,
+    timestamp TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_scan_device FOREIGN KEY (device_id) REFERENCES devices(id),
+    CONSTRAINT fk_scan_user FOREIGN KEY (user_id) REFERENCES users(id),
+    CONSTRAINT fk_scan_guard FOREIGN KEY (guard_id) REFERENCES users(id),
+    CONSTRAINT fk_scan_gate FOREIGN KEY (gate_id) REFERENCES gates(id)
 );
 
--- ------------------------------------------------------
--- 7. Unauthorized Scans
--- ------------------------------------------------------
-CREATE TABLE unauthorized_scans (
-    id             SERIAL PRIMARY KEY,
-    guard_id       INT NOT NULL REFERENCES guards(id) ON DELETE CASCADE,
-    gate_id        INT NOT NULL REFERENCES gates(id) ON DELETE CASCADE,
-    scanned_data   TEXT,
-    failure_reason VARCHAR(100),
-    timestamp      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+-- 7. ACCOUNTS
+CREATE TABLE IF NOT EXISTS accounts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL,
+    provider VARCHAR(20) NOT NULL,
+    provider_user_id VARCHAR(255) NOT NULL,
+    email VARCHAR(255) NOT NULL,
+    password_hash TEXT,
+    must_reset_password BOOLEAN DEFAULT FALSE,
+    access_token TEXT,
+    refresh_token TEXT,
+    token_expires_at TIMESTAMP WITH TIME ZONE,
+    provider_data JSONB,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_accounts_user FOREIGN KEY (user_id) REFERENCES users(id)
 );
 
--- ------------------------------------------------------
--- 8. Audit Logs
--- ------------------------------------------------------
-CREATE TABLE audit_logs (
-    id         SERIAL PRIMARY KEY,
-    user_id    INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    event      VARCHAR(255) NOT NULL,
-    target_id  INT,
-    details    TEXT,
-    ip_address VARCHAR(45),
-    timestamp  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+-- 8. PASSWORD RESET TOKENS
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL,
+    token VARCHAR(255) UNIQUE NOT NULL,
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    used_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_pwd_user FOREIGN KEY (user_id) REFERENCES users(id)
 );
 
--- ======================================================
--- SEED DATA (at least 5 rows per table)
--- ======================================================
+-- 9. AUDIT LOGS
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    actor_id UUID,
+    action VARCHAR(255) NOT NULL,
+    target_type VARCHAR(50),
+    target_id UUID,
+    details JSONB,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_audit_actor FOREIGN KEY (actor_id) REFERENCES users(id)
+);
 
--- 1. Roles
-INSERT INTO roles (id, name) VALUES
-(1, 'admin'),
-(2, 'security_manager'),
-(3, 'employee'),
-(4, 'guard')
-ON CONFLICT (id) DO NOTHING;
+-- ============================================================
+-- SEED DATA (10 rows per table)
+-- ============================================================
 
--- 2. Gates
-INSERT INTO gates (id, name, description) VALUES
-(1, 'Main Gate East', 'Primary entrance for employees and visitors'),
-(2, 'West Gate', 'Service and logistics entrance'),
-(3, 'North Gate', 'Staff and VIP access near HQ building'),
-(4, 'South Gate', 'Exit only for vehicles'),
-(5, 'Data Center Gate', 'Restricted access to server rooms')
-ON CONFLICT (id) DO NOTHING;
+-- 1. INSERT GATES
+INSERT INTO gates (id, gate_name, location, description) VALUES
+('11111111-1111-1111-1111-111111111101', 'Main Entrance', 'Building A Front', 'Primary entry point for employees'),
+('11111111-1111-1111-1111-111111111102', 'Back Gate', 'Building A Rear', 'Loading dock access'),
+('11111111-1111-1111-1111-111111111103', 'Parking Gate A', 'Basement 1', 'Vehicle entry'),
+('11111111-1111-1111-1111-111111111104', 'Parking Gate B', 'Basement 2', 'Vehicle exit'),
+('11111111-1111-1111-1111-111111111105', 'Server Room', 'Floor 5', 'High security zone'),
+('11111111-1111-1111-1111-111111111106', 'HR Wing', 'Floor 3', 'Access for HR staff'),
+('11111111-1111-1111-1111-111111111107', 'Cafeteria', 'Floor 1', 'General access'),
+('11111111-1111-1111-1111-111111111108', 'Emergency Exit North', 'Building A', 'Emergency only'),
+('11111111-1111-1111-1111-111111111109', 'Emergency Exit South', 'Building A', 'Emergency only'),
+('11111111-1111-1111-1111-111111111110', 'Rooftop Garden', 'Roof', 'Recreation area');
 
--- 3. Users (password hash is bcrypt of "password123" for demo)
-INSERT INTO users (id, full_name, email, password_hash, role_id, profile_photo, created_at, updated_at) VALUES
-(1, 'Bruktawit Mekonnen', 'bruktawit.mekonnen@cbe.com.et', '$2a$10$N9qo8uLOickgx2ZMRZoMy.Mr7G6ZzZzZzZzZzZzZzZzZzZzZzZz', 1, 'https://cbe.com.et/photos/admin1.jpg', '2024-01-15 09:00:00', '2024-01-15 09:00:00'),
-(2, 'Tsegaye Wondimu', 'tsegaye.wondimu@cbe.com.et', '$2a$10$N9qo8uLOickgx2ZMRZoMy.Mr7G6ZzZzZzZzZzZzZzZzZzZzZzZz', 2, 'https://cbe.com.et/photos/manager1.jpg', '2024-02-10 10:30:00', '2024-02-10 10:30:00'),
-(3, 'Hana Alemu', 'hana.alemu@cbe.com.et', '$2a$10$N9qo8uLOickgx2ZMRZoMy.Mr7G6ZzZzZzZzZzZzZzZzZzZzZzZz', 3, 'https://cbe.com.et/photos/emp1.jpg', '2024-03-05 11:15:00', '2024-03-05 11:15:00'),
-(4, 'Dawit Gebremariam', 'dawit.gebremariam@cbe.com.et', '$2a$10$N9qo8uLOickgx2ZMRZoMy.Mr7G6ZzZzZzZzZzZzZzZzZzZzZzZz', 3, 'https://cbe.com.et/photos/emp2.jpg', '2024-03-20 09:45:00', '2024-03-20 09:45:00'),
-(5, 'Selam Tesfaye', 'selam.tesfaye@cbe.com.et', '$2a$10$N9qo8uLOickgx2ZMRZoMy.Mr7G6ZzZzZzZzZzZzZzZzZzZzZzZz', 2, 'https://cbe.com.et/photos/manager2.jpg', '2024-04-01 14:00:00', '2024-04-01 14:00:00')
-ON CONFLICT (id) DO NOTHING;
+-- 2. INSERT USERS
+-- Passwords are typically hashed, here we assume a dummy hash.
+-- User 1 is the System Admin (created_by is null).
+-- Users 2-10 created by User 1.
+INSERT INTO users (id, full_name, phone_number, contact_email, role, permissions, is_active, employee_id, assigned_gate_id, created_by) VALUES
+('22222222-2222-2222-2222-222222222201', 'Alice Admin', '555-0101', 'alice@example.com', 'admin', '{"manage_users": true}', TRUE, 'EMP001', NULL, NULL),
+('22222222-2222-2222-2222-222222222202', 'Bob Guard', '555-0102', 'bob@example.com', 'guard', '{"scan": true}', TRUE, 'EMP002', '11111111-1111-1111-1111-111111111101', '22222222-2222-2222-2222-222222222201'),
+('22222222-2222-2222-2222-222222222203', 'Charlie Guard', '555-0103', 'charlie@example.com', 'guard', '{"scan": true}', TRUE, 'EMP003', '11111111-1111-1111-1111-111111111102', '22222222-2222-2222-2222-222222222201'),
+('22222222-2222-2222-2222-222222222204', 'Diana Employee', '555-0104', 'diana@example.com', 'employee', '{}', TRUE, 'EMP004', NULL, '22222222-2222-2222-2222-222222222201'),
+('22222222-2222-2222-2222-222222222205', 'Evan Employee', '555-0105', 'evan@example.com', 'employee', '{}', TRUE, 'EMP005', NULL, '22222222-2222-2222-2222-222222222201'),
+('22222222-2222-2222-2222-222222222206', 'Fiona Manager', '555-0106', 'fiona@example.com', 'manager', '{"approve_leave": true}', TRUE, 'EMP006', NULL, '22222222-2222-2222-2222-222222222201'),
+('22222222-2222-2222-2222-222222222207', 'George Guard', '555-0107', 'george@example.com', 'guard', '{"scan": true}', TRUE, 'EMP007', '11111111-1111-1111-1111-111111111103', '22222222-2222-2222-2222-222222222201'),
+('22222222-2222-2222-2222-222222222208', 'Hannah HR', '555-0108', 'hannah@example.com', 'hr', '{"view_records": true}', TRUE, 'EMP008', '11111111-1111-1111-1111-111111111106', '22222222-2222-2222-2222-222222222201'),
+('22222222-2222-2222-2222-222222222209', 'Ivan IT', '555-0109', 'ivan@example.com', 'it', '{"server_access": true}', TRUE, 'EMP009', '11111111-1111-1111-1111-111111111105', '22222222-2222-2222-2222-222222222201'),
+('22222222-2222-2222-2222-222222222210', 'Jill Inactive', '555-0110', 'jill@example.com', 'employee', '{}', FALSE, 'EMP010', NULL, '22222222-2222-2222-2222-222222222201');
 
--- 4. Devices
-INSERT INTO devices (id, owner_id, brand, model, serial_number, mac_address, asset_tag, photo_front, photo_back, status, reviewed_by, reject_reason, qr_code_data, created_at, updated_at) VALUES
-(1, 3, 'Apple', 'iPhone 14 Pro', 'SN123456789ABC', 'AA:BB:CC:DD:EE:FF', 'CBE-IT-1001', 'https://cbe.com.et/devices/front/1.jpg', 'https://cbe.com.et/devices/back/1.jpg', 'approved', 2, NULL, 'qr_cbe_dev_1a7b3c9d', '2024-05-10 08:30:00', '2024-05-11 09:20:00'),
-(2, 4, 'Samsung', 'Galaxy S23', 'SN987654321XYZ', '11:22:33:44:55:66', 'CBE-IT-1002', 'https://cbe.com.et/devices/front/2.jpg', 'https://cbe.com.et/devices/back/2.jpg', 'approved', 2, NULL, 'qr_cbe_dev_2b8c4d0e', '2024-06-15 14:45:00', '2024-06-16 10:00:00'),
-(3, 3, 'Google', 'Pixel 7', 'SN555666777888', NULL, NULL, 'https://cbe.com.et/devices/front/3.jpg', 'https://cbe.com.et/devices/back/3.jpg', 'pending', NULL, NULL, 'qr_cbe_dev_3f5a2e1d', '2024-07-20 11:00:00', '2024-07-20 11:00:00'),
-(4, 4, 'OnePlus', '11 5G', 'SN111222333444', '77:88:99:AA:BB:CC', 'CBE-IT-1004', 'https://cbe.com.et/devices/front/4.jpg', 'https://cbe.com.et/devices/back/4.jpg', 'rejected', 5, 'Missing asset tag and unclear back photo', 'qr_cbe_dev_4c6d8e0f', '2024-08-05 09:15:00', '2024-08-06 11:30:00'),
-(5, 3, 'Xiaomi', '12 Pro', 'SN999000111222', NULL, 'CBE-IT-1005', 'https://cbe.com.et/devices/front/5.jpg', 'https://cbe.com.et/devices/back/5.jpg', 'approved', 2, NULL, 'qr_cbe_dev_5g7h9i1j', '2024-09-12 13:20:00', '2024-09-13 14:45:00')
-ON CONFLICT (id) DO NOTHING;
+-- 3. INSERT VISITORS
+INSERT INTO visitors (id, full_name, phone_number, email, company_name, id_card_number, is_blacklisted) VALUES
+('33333333-3333-3333-3333-333333333301', 'Victor Vendor', '555-1001', 'victor@vendor.com', 'Tech Supplies Inc.', 'ID-V-001', FALSE),
+('33333333-3333-3333-3333-333333333302', 'Sara Supplier', '555-1002', 'sara@logistics.com', 'Fast Logistics', 'ID-V-002', FALSE),
+('33333333-3333-3333-3333-333333333303', 'Mike Interview', '555-1003', 'mike@gmail.com', 'Self', 'ID-V-003', FALSE),
+('33333333-3333-3333-3333-333333333304', 'Lisa Consultant', '555-1004', 'lisa@consult.co', 'BizOps', 'ID-V-004', FALSE),
+('33333333-3333-3333-3333-333333333305', 'Tom Trouble', '555-1005', 'tom@bad.com', 'Prank Corp', 'ID-V-005', TRUE), -- Blacklisted
+('33333333-3333-3333-3333-333333333306', 'Nina Client', '555-1006', 'nina@client.com', 'Big Client LLC', 'ID-V-006', FALSE),
+('33333333-3333-3333-3333-333333333307', 'Oscar Auditor', '555-1007', 'oscar@audit.com', 'SecureAudit', 'ID-V-007', FALSE),
+('33333333-3333-3333-3333-333333333308', 'Paula Partner', '555-1008', 'paula@partner.io', 'Strategic Partners', 'ID-V-008', FALSE),
+('33333333-3333-3333-3333-333333333309', 'Quincy Guest', '555-1009', 'quincy@guest.com', 'Personal Visit', 'ID-V-009', FALSE),
+('33333333-3333-3333-3333-333333333310', 'Rachel Rep', '555-1010', 'rachel@sales.com', 'Sales Force', 'ID-V-010', FALSE);
 
--- 5. Guards
-INSERT INTO guards (id, guard_ext_id, full_name, phone_number, gate_id, profile_photo, is_active, created_at) VALUES
-(1, 'G1001', 'Amanuel Tesfaye', '+251911223344', 1, 'https://cbe.com.et/guards/g1001.jpg', true, '2024-01-20 08:00:00'),
-(2, 'G1002', 'Meron Haile', '+251922334455', 2, 'https://cbe.com.et/guards/g1002.jpg', true, '2024-02-14 09:30:00'),
-(3, 'G1003', 'Henok Desta', '+251933445566', 3, 'https://cbe.com.et/guards/g1003.jpg', true, '2024-03-10 10:15:00'),
-(4, 'G1004', 'Eden Berhane', '+251944556677', 4, 'https://cbe.com.et/guards/g1004.jpg', false, '2024-04-05 11:45:00'),
-(5, 'G1005', 'Yonas Kebede', '+251955667788', 5, 'https://cbe.com.et/guards/g1005.jpg', true, '2024-05-18 07:30:00')
-ON CONFLICT (id) DO NOTHING;
+-- 4. INSERT DEVICES
+-- Mix of Employee and Visitor devices.
+INSERT INTO devices (id, owner_id, owner_type, device_type, brand, model, serial_number, status, approved_by, created_by) VALUES
+('44444444-4444-4444-4444-444444444401', '22222222-2222-2222-2222-222222222204', 'employee', 'Laptop', 'Dell', 'XPS 15', 'SN-DEL-001', 'approved', '22222222-2222-2222-2222-222222222201', '22222222-2222-2222-2222-222222222201'),
+('44444444-4444-4444-4444-444444444402', '22222222-2222-2222-2222-222222222205', 'employee', 'Phone', 'Apple', 'iPhone 13', 'SN-IPH-002', 'approved', '22222222-2222-2222-2222-222222222201', '22222222-2222-2222-2222-222222222201'),
+('44444444-4444-4444-4444-444444444403', '33333333-3333-3333-3333-333333333301', 'visitor', 'Tablet', 'Samsung', 'Tab S7', 'SN-SAM-003', 'approved', '22222222-2222-2222-2222-222222222202', '22222222-2222-2222-2222-222222222202'),
+('44444444-4444-4444-4444-444444444404', '33333333-3333-3333-3333-333333333302', 'visitor', 'Phone', 'Google', 'Pixel 6', 'SN-PIX-004', 'pending_approval', NULL, '22222222-2222-2222-2222-222222222202'),
+('44444444-4444-4444-4444-444444444405', '22222222-2222-2222-2222-222222222206', 'employee', 'Laptop', 'Lenovo', 'ThinkPad', 'SN-LEN-005', 'approved', '22222222-2222-2222-2222-222222222201', '22222222-2222-2222-2222-222222222201'),
+('44444444-4444-4444-4444-444444444406', '33333333-3333-3333-3333-333333333303', 'visitor', 'Phone', 'OnePlus', '9 Pro', 'SN-ONE-006', 'rejected', NULL, '22222222-2222-2222-2222-222222222203'),
+('44444444-4444-4444-4444-444444444407', '22222222-2222-2222-2222-222222222209', 'employee', 'Server', 'HP', 'ProLiant', 'SN-HP-007', 'approved', '22222222-2222-2222-2222-222222222201', '22222222-2222-2222-2222-222222222201'),
+('44444444-4444-4444-4444-444444444408', '33333333-3333-3333-3333-333333333304', 'visitor', 'Laptop', 'Apple', 'MacBook Pro', 'SN-MAC-008', 'approved', '22222222-2222-2222-2222-222222222202', '22222222-2222-2222-2222-222222222202'),
+('44444444-4444-4444-4444-444444444409', '22222222-2222-2222-2222-222222222204', 'employee', 'Desktop', 'Custom', 'Gaming PC', 'SN-CUS-009', 'pending_approval', NULL, '22222222-2222-2222-2222-222222222201'),
+('44444444-4444-4444-4444-444444444410', '33333333-3333-3333-3333-333333333306', 'visitor', 'Phone', 'Xiaomi', 'Mi 11', 'SN-XIA-010', 'approved', '22222222-2222-2222-2222-222222222203', '22222222-2222-2222-2222-222222222203');
 
--- 6. Movement Logs
-INSERT INTO movement_logs (id, device_id, employee_id, guard_id, gate_id, action, timestamp) VALUES
-(1, 1, 3, 1, 1, 'IN', '2024-10-01 08:15:23'),
-(2, 2, 4, 2, 2, 'IN', '2024-10-01 09:45:10'),
-(3, 1, 3, 1, 1, 'OUT', '2024-10-01 17:30:05'),
-(4, 5, 3, 3, 3, 'IN', '2024-10-02 10:00:00'),
-(5, 2, 4, 4, 4, 'OUT', '2024-10-02 18:20:42')
-ON CONFLICT (id) DO NOTHING;
+-- 5. INSERT VISITS
+INSERT INTO visits (id, visitor_id, purpose, valid_from, valid_until, status) VALUES
+('55555555-5555-5555-5555-555555555501', '33333333-3333-3333-3333-333333333301', 'Delivery', '2023-10-01 09:00:00', '2023-10-01 17:00:00', 'completed'),
+('55555555-5555-5555-5555-555555555502', '33333333-3333-3333-3333-333333333302', 'Pickup', '2023-10-02 10:00:00', '2023-10-02 12:00:00', 'completed'),
+('55555555-5555-5555-5555-555555555503', '33333333-3333-3333-3333-333333333303', 'Interview', '2023-10-03 14:00:00', '2023-10-03 15:00:00', 'active'),
+('55555555-5555-5555-5555-555555555504', '33333333-3333-3333-3333-333333333304', 'Consultation', '2023-10-04 09:00:00', '2023-10-04 13:00:00', 'active'),
+('55555555-5555-5555-5555-555555555505', '33333333-3333-3333-3333-333333333305', 'Prank', '2023-10-05 09:00:00', '2023-10-05 10:00:00', 'cancelled'), -- Blacklisted
+('55555555-5555-5555-5555-555555555506', '33333333-3333-3333-3333-333333333306', 'Client Meeting', '2023-10-06 11:00:00', '2023-10-06 12:00:00', 'scheduled'),
+('55555555-5555-5555-5555-555555555507', '33333333-3333-3333-3333-333333333307', 'Audit', '2023-10-07 09:00:00', '2023-10-07 17:00:00', 'scheduled'),
+('55555555-5555-5555-5555-555555555508', '33333333-3333-3333-3333-333333333308', 'Partnership Meeting', '2023-10-08 13:00:00', '2023-10-08 14:00:00', 'scheduled'),
+('55555555-5555-5555-5555-555555555509', '33333333-3333-3333-3333-333333333309', 'Friend Visit', '2023-10-09 15:00:00', '2023-10-09 16:00:00', 'scheduled'),
+('55555555-5555-5555-5555-555555555510', '33333333-3333-3333-3333-333333333310', 'Sales Pitch', '2023-10-10 10:00:00', '2023-10-10 11:00:00', 'scheduled');
 
--- 7. Unauthorized Scans
-INSERT INTO unauthorized_scans (id, guard_id, gate_id, scanned_data, failure_reason, timestamp) VALUES
-(1, 1, 1, 'qr_cbe_dev_unknown_123', 'QR code not found in system', '2024-10-01 12:34:56'),
-(2, 2, 2, 'SN555666777888', 'Device status is pending approval', '2024-10-01 14:22:11'),
-(3, 3, 3, 'qr_cbe_dev_4c6d8e0f', 'Device registration rejected', '2024-10-02 09:15:30'),
-(4, 1, 1, 'SN000000000', 'Serial number does not match any registered device', '2024-10-02 11:05:22'),
-(5, 5, 5, 'qr_cbe_dev_5g7h9i1j', 'Attempted access outside working hours', '2024-10-02 22:45:10')
-ON CONFLICT (id) DO NOTHING;
+-- 6. INSERT SCAN EVENTS
+INSERT INTO scan_events (id, device_id, user_id, guard_id, gate_id, action, is_successful, failure_reason) VALUES
+('66666666-6666-6666-6666-666666666601', '44444444-4444-4444-4444-444444444401', '22222222-2222-2222-2222-222222222204', '22222222-2222-2222-2222-222222222202', '11111111-1111-1111-1111-111111111101', 'entry', TRUE, NULL),
+('66666666-6666-6666-6666-666666666602', '44444444-4444-4444-4444-444444444403', NULL, '22222222-2222-2222-2222-222222222202', '11111111-1111-1111-1111-111111111101', 'entry', TRUE, NULL),
+('66666666-6666-6666-6666-666666666603', '44444444-4444-4444-4444-444444444404', NULL, '22222222-2222-2222-2222-222222222203', '11111111-1111-1111-1111-111111111102', 'entry', FALSE, 'Device not approved'),
+('66666666-6666-6666-6666-666666666604', '44444444-4444-4444-4444-444444444401', '22222222-2222-2222-2222-222222222204', '22222222-2222-2222-2222-222222222202', '11111111-1111-1111-1111-111111111101', 'exit', TRUE, NULL),
+('66666666-6666-6666-6666-666666666605', '44444444-4444-4444-4444-444444444402', '22222222-2222-2222-2222-222222222205', '22222222-2222-2222-2222-222222222203', '11111111-1111-1111-1111-111111111102', 'entry', TRUE, NULL),
+('66666666-6666-6666-6666-666666666606', NULL, '22222222-2222-2222-2222-222222222206', '22222222-2222-2222-2222-222222222202', '11111111-1111-1111-1111-111111111101', 'entry', TRUE, NULL), -- Manual scan/no device
+('66666666-6666-6666-6666-666666666607', '44444444-4444-4444-4444-444444444403', NULL, '22222222-2222-2222-2222-222222222202', '11111111-1111-1111-1111-111111111101', 'exit', TRUE, NULL),
+('66666666-6666-6666-6666-666666666608', '44444444-4444-4444-4444-444444444405', '22222222-2222-2222-2222-222222222206', '22222222-2222-2222-2222-222222222203', '11111111-1111-1111-1111-111111111102', 'entry', TRUE, NULL),
+('66666666-6666-6666-6666-666666666609', '44444444-4444-4444-4444-444444444406', NULL, '22222222-2222-2222-2222-222222222202', '11111111-1111-1111-1111-111111111101', 'entry', FALSE, 'Device rejected'),
+('66666666-6666-6666-6666-666666666610', '44444444-4444-4444-4444-444444444407', '22222222-2222-2222-2222-222222222209', '22222222-2222-2222-2222-222222222203', '11111111-1111-1111-1111-111111111105', 'entry', TRUE, NULL);
 
--- 8. Audit Logs
-INSERT INTO audit_logs (id, user_id, event, target_id, details, ip_address, timestamp) VALUES
-(1, 2, 'Device Approval', 1, 'Approved device iPhone 14 Pro for Hana Alemu', '192.168.1.101', '2024-05-11 09:20:00'),
-(2, 5, 'Device Rejection', 4, 'Rejected OnePlus 11 due to missing asset tag and unclear back photo', '192.168.1.105', '2024-08-06 11:30:00'),
-(3, 2, 'User Update', 4, 'Changed role from employee to security_manager for Dawit Gebremariam', '192.168.1.102', '2024-09-01 15:45:00'),
-(4, 1, 'Guard Activation', 4, 'Deactivated guard Eden Berhane (G1004) due to policy violation', '192.168.1.100', '2024-10-01 07:00:00'),
-(5, 2, 'QR Regeneration', 3, 'Regenerated QR code for pending device Pixel 7 (owner Hana Alemu)', '192.168.1.103', '2024-10-02 13:10:00')
-ON CONFLICT (id) DO NOTHING;
+-- 7. INSERT ACCOUNTS
+INSERT INTO accounts (id, user_id, provider, provider_user_id, email, password_hash) VALUES
+('77777777-7777-7777-7777-777777777701', '22222222-2222-2222-2222-222222222201', 'email', 'alice@example.com', 'alice@example.com', 'hashed_password_1'),
+('77777777-7777-7777-7777-777777777702', '22222222-2222-2222-2222-222222222202', 'email', 'bob@example.com', 'bob@example.com', 'hashed_password_2'),
+('77777777-7777-7777-7777-777777777703', '22222222-2222-2222-2222-222222222203', 'email', 'charlie@example.com', 'charlie@example.com', 'hashed_password_3'),
+('77777777-7777-7777-7777-777777777704', '22222222-2222-2222-2222-222222222204', 'google', 'google-id-123', 'diana@gmail.com', NULL),
+('77777777-7777-7777-7777-777777777705', '22222222-2222-2222-2222-222222222205', 'email', 'evan@example.com', 'evan@example.com', 'hashed_password_5'),
+('77777777-7777-7777-7777-777777777706', '22222222-2222-2222-2222-222222222206', 'email', 'fiona@example.com', 'fiona@example.com', 'hashed_password_6'),
+('77777777-7777-7777-7777-777777777707', '22222222-2222-2222-2222-222222222207', 'email', 'george@example.com', 'george@example.com', 'hashed_password_7'),
+('77777777-7777-7777-7777-777777777708', '22222222-2222-2222-2222-222222222208', 'email', 'hannah@example.com', 'hannah@example.com', 'hashed_password_8'),
+('77777777-7777-7777-7777-777777777709', '22222222-2222-2222-2222-222222222209', 'email', 'ivan@example.com', 'ivan@example.com', 'hashed_password_9'),
+('77777777-7777-7777-7777-777777777710', '22222222-2222-2222-2222-222222222210', 'email', 'jill@example.com', 'jill@example.com', 'hashed_password_10');
 
--- Optional: Reset sequences after manual ID inserts
-SELECT setval('roles_id_seq', COALESCE((SELECT MAX(id) FROM roles), 1));
-SELECT setval('gates_id_seq', COALESCE((SELECT MAX(id) FROM gates), 1));
-SELECT setval('users_id_seq', COALESCE((SELECT MAX(id) FROM users), 1));
-SELECT setval('devices_id_seq', COALESCE((SELECT MAX(id) FROM devices), 1));
-SELECT setval('guards_id_seq', COALESCE((SELECT MAX(id) FROM guards), 1));
-SELECT setval('movement_logs_id_seq', COALESCE((SELECT MAX(id) FROM movement_logs), 1));
-SELECT setval('unauthorized_scans_id_seq', COALESCE((SELECT MAX(id) FROM unauthorized_scans), 1));
-SELECT setval('audit_logs_id_seq', COALESCE((SELECT MAX(id) FROM audit_logs), 1));
+-- 8. INSERT PASSWORD RESET TOKENS
+INSERT INTO password_reset_tokens (id, user_id, token, expires_at, used_at) VALUES
+('88888888-8888-8888-8888-888888888801', '22222222-2222-2222-2222-222222222201', 'token_reset_1', '2023-12-31 23:59:59', NULL),
+('88888888-8888-8888-8888-888888888802', '22222222-2222-2222-2222-222222222202', 'token_reset_2', '2023-12-31 23:59:59', '2023-09-15 10:00:00'), -- Used
+('88888888-8888-8888-8888-888888888803', '22222222-2222-2222-2222-222222222203', 'token_reset_3', '2023-12-31 23:59:59', NULL),
+('88888888-8888-8888-8888-888888888804', '22222222-2222-2222-2222-222222222204', 'token_reset_4', '2023-12-31 23:59:59', NULL),
+('88888888-8888-8888-8888-888888888805', '22222222-2222-2222-2222-222222222205', 'token_reset_5', '2023-12-31 23:59:59', NULL),
+('88888888-8888-8888-8888-888888888806', '22222222-2222-2222-2222-222222222206', 'token_reset_6', '2023-12-31 23:59:59', NULL),
+('88888888-8888-8888-8888-888888888807', '22222222-2222-2222-2222-222222222207', 'token_reset_7', '2023-12-31 23:59:59', NULL),
+('88888888-8888-8888-8888-888888888808', '22222222-2222-2222-2222-222222222208', 'token_reset_8', '2023-12-31 23:59:59', NULL),
+('88888888-8888-8888-8888-888888888809', '22222222-2222-2222-2222-222222222209', 'token_reset_9', '2023-12-31 23:59:59', NULL),
+('88888888-8888-8888-8888-888888888810', '22222222-2222-2222-2222-222222222210', 'token_reset_10', '2023-12-31 23:59:59', NULL);
+
+-- 9. INSERT AUDIT LOGS
+INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, details) VALUES
+('99999999-9999-9999-9999-999999999901', '22222222-2222-2222-2222-222222222201', 'USER_CREATE', 'User', '22222222-2222-2222-2222-222222222202', '{"ip": "192.168.1.10"}'),
+('99999999-9999-9999-9999-999999999902', '22222222-2222-2222-2222-222222222201', 'USER_CREATE', 'User', '22222222-2222-2222-2222-222222222203', '{"ip": "192.168.1.10"}'),
+('99999999-9999-9999-9999-999999999903', '22222222-2222-2222-2222-222222222201', 'DEVICE_APPROVE', 'Device', '44444444-4444-4444-4444-444444444401', '{"status": "approved"}'),
+('99999999-9999-9999-9999-999999999904', '22222222-2222-2222-2222-222222222202', 'SCAN_PERFORM', 'ScanEvent', '66666666-6666-6666-6666-666666666601', '{"result": "success"}'),
+('99999999-9999-9999-9999-999999999905', '22222222-2222-2222-2222-222222222201', 'USER_DEACTIVATE', 'User', '22222222-2222-2222-2222-222222222210', '{"reason": "Termination"}'),
+('99999999-9999-9999-9999-999999999906', '22222222-2222-2222-2222-222222222201', 'GATE_CREATE', 'Gate', '11111111-1111-1111-1111-111111111101', '{}'),
+('99999999-9999-9999-9999-999999999907', '22222222-2222-2222-2222-222222222201', 'PERMISSION_UPDATE', 'User', '22222222-2222-2222-2222-222222222209', '{"added": ["server_access"]}'),
+('99999999-9999-9999-9999-999999999908', '22222222-2222-2222-2222-222222222203', 'DEVICE_REJECT', 'Device', '44444444-4444-4444-4444-444444444406', '{"reason": "Unauthorized device"}'),
+('99999999-9999-9999-9999-999999999909', '22222222-2222-2222-2222-222222222201', 'VISITOR_BLACKLIST', 'Visitor', '33333333-3333-3333-3333-333333333305', '{"reason": "History of pranks"}'),
+('99999999-9999-9999-9999-999999999910', '22222222-2222-2222-2222-222222222201', 'SYSTEM_BACKUP', 'System', NULL, '{"size_gb": 150}');

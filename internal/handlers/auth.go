@@ -1,176 +1,182 @@
 package handlers
 
 import (
-	"encoding/json"
-	"fmt"
-	"gate_entry/internal/auth"
-	"gate_entry/internal/models"
 	"net/http"
-	"os"
-	"strings"
+	"time"
 
-	"github.com/golang-jwt/jwt/v5"
+	"gate_entry/internal/config"
+	"gate_entry/internal/models"
+	"gate_entry/internal/repository"
+
+	"github.com/gin-gonic/gin"
+	"github.com/golang-jwt/jwt"
+	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
-	"gorm.io/gorm"
 )
 
-// 1. RegisterEmployee - POST /api/v1/auth/register
-// Handles employee signup with mandatory domain validation.
-func RegisterEmployee(db *gorm.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var input struct {
-			FullName string `json:"full_name"`
-			Email    string `json:"email"`
-			Password string `json:"password"`
-		}
-
-		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-			http.Error(w, "Invalid request body", http.StatusBadRequest)
-			return
-		}
-
-		// Requirement: Only bank domain emails are allowed
-		if !strings.HasSuffix(strings.ToLower(input.Email), "@bankdomain.com") {
-			http.Error(w, "Registration restricted to @bankdomain.com emails", http.StatusForbidden)
-			return
-		}
-
-		hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
-
-		user := models.User{
-			FullName:     input.FullName,
-			Email:        input.Email,
-			PasswordHash: string(hashedPassword),
-			RoleID:       3, // Defaulting to 'employee' role
-		}
-
-		if err := db.Create(&user).Error; err != nil {
-			http.Error(w, "Email already registered", http.StatusConflict)
-			return
-		}
-
-		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(map[string]string{"message": "User registered successfully"})
-	}
+type RegisterRequest struct {
+	FullName     string `json:"full_name" binding:"required"`
+	Email        string `json:"email" binding:"required,email"`
+	Password     string `json:"password" binding:"required,min=6"`
+	PhoneNumber  string `json:"phone_number"`
+	EmployeeID   string `json:"employee_id" binding:"required"`
 }
 
-// 2. LoginHandler - POST /api/v1/auth/login
-// Authenticates users and prepares for JWT issuance[cite: 10, 40].
-func LoginHandler(db *gorm.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var input struct {
-			Email    string `json:"email"`
-			Password string `json:"password"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-			http.Error(w, "Invalid input", http.StatusBadRequest)
+type LoginRequest struct {
+	Email    string `json:"email" binding:"required,email"`
+	Password string `json:"password" binding:"required"`
+}
+
+type AuthResponse struct {
+	Token     string       `json:"token"`
+	User      UserResponse `json:"user"`
+	ExpiresAt int64        `json:"expires_at"`
+}
+
+type UserResponse struct {
+	ID          uuid.UUID `json:"id"`
+	FullName    string    `json:"full_name"`
+	Email       string    `json:"email"`
+	Role        string    `json:"role"`
+	EmployeeID  string    `json:"employee_id"`
+}
+
+// RegisterHandler creates a new user with role "employee" and an email/password account.
+func RegisterHandler(userRepo repository.UserRepository, accountRepo repository.AccountRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var req RegisterRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
 
-		var user models.User
-		if err := db.Preload("Role").Where("email = ?", input.Email).First(&user).Error; err != nil {
-			http.Error(w, "Invalid credentials", http.StatusUnauthorized)
+		// Check if email already exists
+		existing, _ := userRepo.GetByEmail(c.Request.Context(), req.Email)
+		if existing != nil {
+			c.JSON(http.StatusConflict, gin.H{"error": "Email already registered"})
 			return
 		}
 
-		// Check password
-		if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(input.Password)); err != nil {
-			http.Error(w, "Invalid credentials", http.StatusUnauthorized)
-			return
-		}
-
-		// GENERATE TOKENS
-		accessToken, refreshToken, err := auth.GenerateTokens(user.ID, user.Role.Name)
+		// Hash password
+		hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 		if err != nil {
-			http.Error(w, "Error generating tokens", http.StatusInternalServerError)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to hash password"})
+			return
+		}
+		hashedStr := string(hashedPassword)
+
+		// Create user (default role = "employee")
+		user := &models.User{
+			FullName:     req.FullName,
+			PhoneNumber:  req.PhoneNumber,
+			ContactEmail: req.Email,
+			Role:         "employee",
+			EmployeeID:   req.EmployeeID,
+			IsActive:     true,
+		}
+		if err := userRepo.Create(c.Request.Context(), user); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create user"})
 			return
 		}
 
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"message":       "Login successful",
-			"access_token":  accessToken,
-			"refresh_token": refreshToken,
-			"user": map[string]interface{}{
-				"id":        user.ID,
-				"full_name": user.FullName,
-				"role":      user.Role.Name,
+		// Create account (provider = "email")
+		account := &models.Account{
+			UserID:         user.ID,
+			Provider:       "email",
+			ProviderUserID: user.ID.String(),
+			Email:          req.Email,
+			PasswordHash:   &hashedStr,
+		}
+		if err := accountRepo.Create(c.Request.Context(), account); err != nil {
+			// Rollback user creation? In production, use a transaction.
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create account"})
+			return
+		}
+
+		c.JSON(http.StatusCreated, gin.H{
+			"message": "Registration successful",
+			"user": UserResponse{
+				ID:         user.ID,
+				FullName:   user.FullName,
+				Email:      user.ContactEmail,
+				Role:       user.Role,
+				EmployeeID: user.EmployeeID,
 			},
 		})
 	}
 }
 
-// 3. UploadProfilePhoto - POST /api/v1/auth/profile-photo
-// Allows users to update their profile information with an image.
-func UploadProfilePhoto(db *gorm.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		// Implementation for Phase 1 Profile management [cite: 34]
-		// This would typically handle multipart/form-data for image uploads
-		w.Write([]byte("Profile photo upload endpoint"))
+// LoginHandler authenticates a user and returns a JWT.
+func LoginHandler(cfg *config.Config, userRepo repository.UserRepository, accountRepo repository.AccountRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var req LoginRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+
+		// Find user by email
+		user, err := userRepo.GetByEmail(c.Request.Context(), req.Email)
+		if err != nil || user == nil {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid email or password"})
+			return
+		}
+		if !user.IsActive {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "Account is inactive"})
+			return
+		}
+
+		// Get email account
+		account, err := accountRepo.GetByUserAndProvider(c.Request.Context(), user.ID, "email")
+		if err != nil || account == nil || account.PasswordHash == nil {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid email or password"})
+			return
+		}
+
+		// Compare password
+		if err := bcrypt.CompareHashAndPassword([]byte(*account.PasswordHash), []byte(req.Password)); err != nil {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid email or password"})
+			return
+		}
+
+		// Generate JWT
+		expiresAt := time.Now().Add(24 * time.Hour)
+		token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+			"user_id":     user.ID.String(),
+			"role":        user.Role,
+			"permissions": user.Permissions,
+			"exp":         expiresAt.Unix(),
+		})
+		tokenString, err := token.SignedString([]byte(cfg.JWTSecret))
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to generate token"})
+			return
+		}
+
+		c.JSON(http.StatusOK, AuthResponse{
+			Token: tokenString,
+			User: UserResponse{
+				ID:         user.ID,
+				FullName:   user.FullName,
+				Email:      user.ContactEmail,
+				Role:       user.Role,
+				EmployeeID: user.EmployeeID,
+			},
+			ExpiresAt: expiresAt.Unix(),
+		})
 	}
 }
 
-// 4. RefreshTokenHandler - POST /api/v1/auth/refresh
-// Issues a new access token using a valid refresh token.
-func RefreshTokenHandler(db *gorm.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var input struct {
-			RefreshToken string `json:"refresh_token"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-			http.Error(w, "Invalid request", http.StatusBadRequest)
-			return
-		}
+// ForgotPasswordHandler initiates password reset (stub).
+func ForgotPasswordHandler(userRepo repository.UserRepository, pwdRepo repository.PasswordResetTokenRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.JSON(http.StatusNotImplemented, gin.H{"error": "Not implemented yet"})
+	}
+}
 
-		// 1. Verify the refresh token
-		token, err := jwt.Parse(input.RefreshToken, func(token *jwt.Token) (interface{}, error) {
-			// Ensure signing method is HMAC
-			if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-				return nil, fmt.Errorf("unexpected signing method")
-			}
-			return []byte(os.Getenv("JWT_SECRET")), nil
-		})
-
-		// 2. Safety Check: Is the token valid?
-		if err != nil || !token.Valid {
-			http.Error(w, "Invalid or expired refresh token", http.StatusUnauthorized)
-			return
-		}
-
-		// 3. Extract Claims safely
-		claims, ok := token.Claims.(jwt.MapClaims)
-		if !ok {
-			http.Error(w, "Invalid token claims", http.StatusUnauthorized)
-			return
-		}
-
-		// 4. Handle sub as string or float64 safely
-		var userID uint
-		switch v := claims["sub"].(type) {
-		case string:
-			fmt.Sscanf(v, "%d", &userID)
-		case float64:
-			userID = uint(v)
-		}
-
-		// 5. Fetch user to verify they still exist/are active
-		var user models.User
-		if err := db.Preload("Role").First(&user, userID).Error; err != nil {
-			http.Error(w, "User no longer exists", http.StatusUnauthorized)
-			return
-		}
-
-		// 6. Rotate Tokens (Security best practice: issue a NEW refresh token too)
-		newAT, newRT, err := auth.GenerateTokens(user.ID, user.Role.Name)
-		if err != nil {
-			http.Error(w, "Token generation failed", http.StatusInternalServerError)
-			return
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]string{
-			"access_token":  newAT,
-			"refresh_token": newRT,
-		})
+// ResetPasswordHandler resets password using token (stub).
+func ResetPasswordHandler(userRepo repository.UserRepository, pwdRepo repository.PasswordResetTokenRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.JSON(http.StatusNotImplemented, gin.H{"error": "Not implemented yet"})
 	}
 }

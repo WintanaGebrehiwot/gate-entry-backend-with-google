@@ -1,118 +1,130 @@
 package main
 
 import (
-	"fmt"
 	"log"
-	"net/http"
 	"os"
-	"time"
 
-	// External Router
-	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware" // Chi's built-in middlewares
-
-	// Internal modules
+	"gate_entry/internal/config"
+	"gate_entry/internal/database"
 	"gate_entry/internal/handlers"
-	customMiddleware "gate_entry/internal/middleware" // Renamed to avoid collision with Chi
-	"gate_entry/internal/models"
+	"gate_entry/internal/middleware"
+	"gate_entry/internal/repository"
 
-	"gorm.io/driver/postgres"
-	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
+	"github.com/gin-gonic/gin"
 )
 
 func main() {
-	// 1. Database Configuration
-	dsn := "postgres://" + os.Getenv("DB_USER") + ":" + os.Getenv("DB_PASSWORD") + "@" + os.Getenv("DB_HOST") + ":" + os.Getenv("DB_PORT") + "/" + os.Getenv("DB_NAME") + "?sslmode=disable"
-	log.Print("DB Info: ", dsn)
-	var db *gorm.DB
-	var err error
-
-	// 2. Connection Retry Logic
-	for i := 0; i < 10; i++ {
-		db, err = gorm.Open(postgres.Open(dsn), &gorm.Config{
-			Logger: logger.Default.LogMode(logger.Info),
-		})
-		if err == nil {
-			break
-		}
-		log.Printf("Waiting for DB... (attempt %d/10)", i+1)
-		time.Sleep(2 * time.Second)
-	}
-
+	// 1. Load configuration
+	cfg, err := config.Load()
 	if err != nil {
-		log.Fatal("Failed to connect to database: ", err)
+		log.Fatal("Failed to load configuration:", err)
 	}
 
-	// 3. Database Migration
-	log.Println("Syncing database schema...")
-	db.AutoMigrate(
-		&models.Role{}, &models.User{}, &models.Gate{},
-		&models.Device{}, &models.Guard{}, &models.MovementLog{},
-		&models.UnauthorizedScan{}, &models.AuditLog{},
-	)
+	// 2. Connect to database with GORM
+	dbCfg := database.DefaultConfig(cfg.DatabaseURL)
+	// Set log level based on environment
+	if os.Getenv("ENV") == "production" {
+		dbCfg.LogLevel = 2 // Silent in production
+	} else {
+		dbCfg.LogLevel = 3 // Info in development
+	}
 
-	// 4. Initialize Router
-	r := chi.NewRouter()
+	db, err := database.Connect(dbCfg)
+	if err != nil {
+		log.Fatal("Failed to connect to database:", err)
+	}
 
-	// 5. Global Middleware
-	r.Use(middleware.Logger)    // Log every request to terminal
-	r.Use(middleware.Recoverer) // Prevent server crashes on panic
-	r.Use(middleware.Timeout(60 * time.Second))
+	// 3. Initialize repositories
+	userRepo := repository.NewUserRepository(db)
+	gateRepo := repository.NewGateRepository(db)
+	deviceRepo := repository.NewDeviceRepository(db)
+	visitorRepo := repository.NewVisitorRepository(db)
+	visitRepo := repository.NewVisitRepository(db)
+	accountRepo := repository.NewAccountRepository(db)                // <-- Uncommented
+	scanEventRepo := repository.NewScanEventRepository(db)
+	auditLogRepo := repository.NewAuditLogRepository(db)
+	passwordResetRepo := repository.NewPasswordResetTokenRepository(db) // <-- Uncommented
 
-	// 6. API ROUTES
-	r.Route("/api/v1", func(r chi.Router) {
+	// 4. Setup Gin router
+	router := gin.Default()
+	router.SetTrustedProxies(nil)
 
-		// --- A. Public & Seed Routes ---
-		r.Post("/seed/essential", handlers.SeedEssentialData(db))
-		r.Post("/seed/test-data", handlers.SeedTestData(db))
-		r.Post("/auth/register", handlers.RegisterEmployee(db))
-		r.Post("/auth/login", handlers.LoginHandler(db))
-		r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
-			fmt.Fprintf(w, "Gate Entry System Backend: Operational")
-		})
-
-		// --- B. Employee Routes (JWT Protected) ---
-		r.Group(func(r chi.Router) {
-			r.Use(customMiddleware.AuthMiddleware)
-			r.Post("/devices/register", handlers.RegisterDevice(db))
-			r.Get("/devices/status/{id}", handlers.GetDeviceStatus(db)) // Clean URL parameter!
-		})
-
-		// --- C. Admin & Security Manager Routes (JWT + RBAC) ---
-		r.Group(func(r chi.Router) {
-			r.Use(customMiddleware.AuthMiddleware)
-			r.Use(customMiddleware.RoleBlock("admin", "security_manager"))
-
-			r.Get("/admin/pending", handlers.GetPendingDevices(db))
-			r.Post("/admin/review", handlers.ReviewDevice(db))
-			r.Put("/admin/guards/active", handlers.ToggleGuardStatus(db))
-			r.Get("/admin/metrics", handlers.GetDashboardStats(db))
-			r.Get("/admin/audit-logs", handlers.GetAuditLogs(db))
-		})
-
-		// --- D. Guard & Scanner Routes (JWT + Guard Role) ---
-		r.Group(func(r chi.Router) {
-			// Public registration for demo, or move to Admin group for production
-			r.Post("/guards/register", handlers.RegisterGuard(db))
-
-			r.Group(func(r chi.Router) {
-				r.Use(customMiddleware.AuthMiddleware)
-				r.Use(customMiddleware.RoleBlock("guard", "admin"))
-				r.Post("/scan/verify", handlers.VerifyQR(db))
-				r.Post("/scan/log", handlers.LogMovement(db))
-			})
+	// Health check
+	router.GET("/", func(c *gin.Context) {
+		c.JSON(200, gin.H{
+			"message":  "Gate Access Control API is running",
+			"status":   "success",
+			"database": "connected",
 		})
 	})
 
-	// 7. Start Server
-	port := os.Getenv("APP_PORT")
-	if port == "" {
-		port = "8080"
+	// 5. Public routes (no authentication required)
+	authGroup := router.Group("/auth")
+	{
+		authGroup.POST("/register", handlers.RegisterHandler(userRepo, accountRepo))
+		authGroup.POST("/login", handlers.LoginHandler(cfg, userRepo, accountRepo))
+		authGroup.POST("/forgot-password", handlers.ForgotPasswordHandler(userRepo, passwordResetRepo))
+		authGroup.POST("/reset-password", handlers.ResetPasswordHandler(userRepo, passwordResetRepo))
 	}
 
-	log.Printf("Gate Entry System running on port %s", port)
-	if err := http.ListenAndServe(":"+port, r); err != nil {
-		log.Fatal("Server failed: ", err)
+	// 6. Protected routes (require valid JWT)
+	protected := router.Group("/api/v1")
+	protected.Use(middleware.AuthMiddleware(cfg, userRepo))
+	{
+		// Users
+		protected.GET("/users/me", handlers.GetProfileHandler(userRepo))
+		protected.PUT("/users/me", handlers.UpdateProfileHandler(userRepo))
+		protected.GET("/users", handlers.ListUsersHandler(userRepo))
+		protected.POST("/users", handlers.CreateUserHandler(userRepo))
+
+		// Gates
+		protected.GET("/gates", handlers.ListGatesHandler(gateRepo))
+		protected.POST("/gates", handlers.CreateGateHandler(gateRepo))
+		protected.GET("/gates/:id", handlers.GetGateHandler(gateRepo))
+		protected.PUT("/gates/:id", handlers.UpdateGateHandler(gateRepo))
+		protected.DELETE("/gates/:id", handlers.DeleteGateHandler(gateRepo))
+
+		// Devices
+		protected.GET("/devices", handlers.ListDevicesHandler(deviceRepo))
+		protected.POST("/devices", handlers.RegisterDeviceHandler(deviceRepo))
+		protected.GET("/devices/:id", handlers.GetDeviceHandler(deviceRepo))
+		protected.PUT("/devices/:id", handlers.UpdateDeviceHandler(deviceRepo))
+		protected.POST("/devices/:id/approve", handlers.ApproveDeviceHandler(deviceRepo, auditLogRepo))
+		protected.POST("/devices/:id/reject", handlers.RejectDeviceHandler(deviceRepo, auditLogRepo))
+
+		// Visitors
+		protected.GET("/visitors", handlers.ListVisitorsHandler(visitorRepo))
+		protected.POST("/visitors", handlers.CreateVisitorHandler(visitorRepo))
+		protected.GET("/visitors/:id", handlers.GetVisitorHandler(visitorRepo))
+		protected.PUT("/visitors/:id", handlers.UpdateVisitorHandler(visitorRepo))
+		protected.POST("/visitors/:id/blacklist", handlers.BlacklistVisitorHandler(visitorRepo, auditLogRepo))
+
+		// Visits
+		protected.GET("/visits", handlers.ListVisitsHandler(visitRepo))
+		protected.POST("/visits", handlers.CreateVisitHandler(visitRepo, visitorRepo))
+		protected.GET("/visits/:id", handlers.GetVisitHandler(visitRepo))
+
+		// Scan Events
+		protected.POST("/scan", handlers.ProcessScanHandler(scanEventRepo, deviceRepo, userRepo, visitRepo))
+		protected.GET("/scan-events", handlers.ListScanEventsHandler(scanEventRepo))
+
+		// Audit Logs
+		protected.GET("/audit-logs", handlers.ListAuditLogsHandler(auditLogRepo))
+	}
+
+	// 7. Middleware test route (for debugging)
+	router.GET("/protected-test", middleware.AuthMiddleware(cfg, userRepo), func(c *gin.Context) {
+		userID, _ := middleware.GetUserID(c)
+		role, _ := middleware.GetUserRole(c)
+		c.JSON(200, gin.H{
+			"user_id": userID,
+			"role":    role,
+		})
+	})
+
+	// 8. Start server
+	log.Printf("Server starting on port %s", cfg.Port)
+	if err := router.Run(":" + cfg.Port); err != nil {
+		log.Fatal("Failed to start server:", err)
 	}
 }

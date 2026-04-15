@@ -1,130 +1,237 @@
 package handlers
 
 import (
-	"crypto/sha256"
-	"encoding/json"
-	"fmt"
-	"gate_entry/internal/models"
 	"net/http"
 	"time"
 
-	"gorm.io/gorm"
+	"gate_entry/internal/middleware"
+	"gate_entry/internal/models"
+	"gate_entry/internal/repository"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
-// 1. RegisterDevice - POST /api/v1/devices/register
-// Employees submit their hardware details for the first time.
-func RegisterDevice(db *gorm.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var device models.Device
-		if err := json.NewDecoder(r.Body).Decode(&device); err != nil {
-			http.Error(w, "Invalid input", http.StatusBadRequest)
-			return
-		}
-
-		// Initial state is always pending
-		device.Status = "pending"
-
-		if err := db.Create(&device).Error; err != nil {
-			http.Error(w, "Failed to register device", http.StatusInternalServerError)
-			return
-		}
-
-		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(device)
-	}
-}
-
-// 2. GetDeviceStatus - GET /api/v1/devices/status/:id
-// Allows employees to see if their device is pending, approved, or rejected.
-func GetDeviceStatus(db *gorm.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		id := r.URL.Query().Get("id")
-		var device models.Device
-		if err := db.First(&device, id).Error; err != nil {
-			http.Error(w, "Device not found", http.StatusNotFound)
-			return
-		}
-		json.NewEncoder(w).Encode(device)
-	}
-}
-
-// 3. UpdateDevice - PUT /api/v1/devices/update
-// Allows employees to fix details of a 'rejected' device and resubmit.
-func UpdateDevice(db *gorm.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var input models.Device
-		json.NewDecoder(r.Body).Decode(&input)
-
-		var device models.Device
-		if err := db.First(&device, input.ID).Error; err != nil {
-			http.Error(w, "Device not found", http.StatusNotFound)
-			return
-		}
-
-		// Update fields and reset status to pending for re-review
-		device.Brand = input.Brand
-		device.Model = input.Model
-		device.SerialNumber = input.SerialNumber
-		device.Status = "pending"
-
-		db.Save(&device)
-		json.NewEncoder(w).Encode(device)
-	}
-}
-
-// 4. GetPendingDevices - GET /api/v1/admin/devices/pending
-// Admin Portal: List all devices that need review.
-func GetPendingDevices(db *gorm.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+func ListDevicesHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		status := c.Query("status")
 		var devices []models.Device
-		db.Where("status = ?", "pending").Find(&devices)
-		json.NewEncoder(w).Encode(devices)
+		var err error
+		if status != "" {
+			devices, err = deviceRepo.ListByStatus(c.Request.Context(), status, 100, 0)
+		} else {
+			devices, err = deviceRepo.List(c.Request.Context(), 100, 0)
+		}
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, devices)
 	}
 }
 
-// 5. ReviewDevice - POST /api/v1/admin/review
-// Admin action: Approve (generate QR) or Reject (provide reason).
-func ReviewDevice(db *gorm.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			DeviceID uint   `json:"device_id"`
-			Action   string `json:"action"` // "approve" or "reject"
-			Reason   string `json:"reason"`
-			AdminID  uint   `json:"admin_id"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "Invalid request", http.StatusBadRequest)
-			return
-		}
-
+func RegisterDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
 		var device models.Device
-		if err := db.First(&device, req.DeviceID).Error; err != nil {
-			http.Error(w, "Device not found", http.StatusNotFound)
+		if err := c.ShouldBindJSON(&device); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
 
-		if req.Action == "approve" {
-			device.Status = "approved"
-			// Phase 4: Generate a secure hash for the QR Code
-			dataString := fmt.Sprintf("%d-%s-%d", device.ID, device.SerialNumber, time.Now().Unix())
-			hash := sha256.Sum256([]byte(dataString))
-			device.QRCodeData = fmt.Sprintf("%x", hash)
-		} else {
-			device.Status = "rejected"
-			device.RejectReason = req.Reason
+		// Set default status and timestamps
+		device.Status = "pending_approval"
+		device.CreatedAt = time.Now()
+		device.UpdatedAt = time.Now()
+
+		// Get current user as creator
+		if userIDStr, ok := middleware.GetUserID(c); ok {
+			if uid, err := uuid.Parse(userIDStr); err == nil {
+				device.CreatedBy = &uid
+			}
 		}
 
-		device.ReviewedBy = &req.AdminID
-		db.Save(&device)
+		if err := deviceRepo.Create(c.Request.Context(), &device); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusCreated, device)
+	}
+}
 
-		// Phase 8: Audit Logging the decision
-		db.Create(&models.AuditLog{
-			UserID:   req.AdminID,
-			Event:    "Device_" + req.Action,
-			TargetID: device.ID,
-			Details:  fmt.Sprintf("Device %s review completed", device.SerialNumber),
+func GetDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		idStr := c.Param("id")
+		id, err := uuid.Parse(idStr)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid device ID"})
+			return
+		}
+		device, err := deviceRepo.GetByID(c.Request.Context(), id)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		if device == nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Device not found"})
+			return
+		}
+		c.JSON(http.StatusOK, device)
+	}
+}
+
+func UpdateDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		idStr := c.Param("id")
+		id, err := uuid.Parse(idStr)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid device ID"})
+			return
+		}
+		device, err := deviceRepo.GetByID(c.Request.Context(), id)
+		if err != nil || device == nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Device not found"})
+			return
+		}
+
+		var updates models.Device
+		if err := c.ShouldBindJSON(&updates); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+
+		// Apply updatable fields (e.g., asset_tag, brand, model, etc.)
+		if updates.AssetTag != nil {
+			device.AssetTag = updates.AssetTag
+		}
+		if updates.Brand != "" {
+			device.Brand = updates.Brand
+		}
+		if updates.Model != "" {
+			device.Model = updates.Model
+		}
+		if updates.FrontPhotoURL != "" {
+			device.FrontPhotoURL = updates.FrontPhotoURL
+		}
+		if updates.BackPhotoURL != "" {
+			device.BackPhotoURL = updates.BackPhotoURL
+		}
+		// Status change not allowed here (use approve/reject endpoints)
+
+		// Set updater
+		if userIDStr, ok := middleware.GetUserID(c); ok {
+			if uid, err := uuid.Parse(userIDStr); err == nil {
+				device.UpdatedBy = &uid
+			}
+		}
+
+		if err := deviceRepo.Update(c.Request.Context(), device); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, device)
+	}
+}
+
+func ApproveDeviceHandler(deviceRepo repository.DeviceRepository, auditRepo repository.AuditLogRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		role, _ := middleware.GetUserRole(c)
+		if role != "admin" && role != "security_manager" {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient permissions"})
+			return
+		}
+		idStr := c.Param("id")
+		id, err := uuid.Parse(idStr)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid device ID"})
+			return
+		}
+		device, err := deviceRepo.GetByID(c.Request.Context(), id)
+		if err != nil || device == nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Device not found"})
+			return
+		}
+		if device.Status != "pending_approval" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Device is not pending approval"})
+			return
+		}
+
+		userIDStr, _ := middleware.GetUserID(c)
+		approverID, _ := uuid.Parse(userIDStr)
+		now := time.Now()
+		device.Status = "approved"
+		device.ApprovedBy = &approverID
+		device.ApprovedAt = &now
+
+		if err := deviceRepo.Update(c.Request.Context(), device); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+
+		// Log audit
+		auditRepo.Create(c.Request.Context(), &models.AuditLog{
+			ActorID:    &approverID,
+			Action:     "approve_device",
+			TargetType: "device",
+			TargetID:   &device.ID,
+			Details:    models.JSONB{"status": "approved"},
 		})
 
-		json.NewEncoder(w).Encode(device)
+		c.JSON(http.StatusOK, device)
+	}
+}
+
+func RejectDeviceHandler(deviceRepo repository.DeviceRepository, auditRepo repository.AuditLogRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		role, _ := middleware.GetUserRole(c)
+		if role != "admin" && role != "security_manager" {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient permissions"})
+			return
+		}
+		idStr := c.Param("id")
+		id, err := uuid.Parse(idStr)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid device ID"})
+			return
+		}
+		device, err := deviceRepo.GetByID(c.Request.Context(), id)
+		if err != nil || device == nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Device not found"})
+			return
+		}
+		if device.Status != "pending_approval" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Device is not pending approval"})
+			return
+		}
+
+		var req struct {
+			Reason string `json:"rejection_reason" binding:"required"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+
+		userIDStr, _ := middleware.GetUserID(c)
+		approverID, _ := uuid.Parse(userIDStr)
+		now := time.Now()
+		device.Status = "rejected"
+		device.ApprovedBy = &approverID
+		device.ApprovedAt = &now
+		device.RejectionReason = req.Reason
+
+		if err := deviceRepo.Update(c.Request.Context(), device); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+
+		auditRepo.Create(c.Request.Context(), &models.AuditLog{
+			ActorID:    &approverID,
+			Action:     "reject_device",
+			TargetType: "device",
+			TargetID:   &device.ID,
+			Details:    models.JSONB{"reason": req.Reason},
+		})
+
+		c.JSON(http.StatusOK, device)
 	}
 }
