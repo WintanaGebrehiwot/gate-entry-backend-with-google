@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:latest
+    image: postgres:16-alpine
     container_name: gate_entry_db
     restart: always
     environment:
@@ -10,7 +10,7 @@ services:
     ports:
       - "4555:5432"
     volumes:
-      # Correct data directory for PostgreSQL 15+
+      # Persistent data – init scripts only run on empty volume, so seed service handles seeding
       - gate_entry_pgdata:/var/lib/postgresql/
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U admin -d gate_entry_db"]
@@ -36,6 +36,27 @@ services:
         condition: service_healthy
     networks:
       - gate_entry_net
+    restart: "no"
+
+  # New seed service – runs init.sql after migrations
+  seed:
+    image: postgres:16-alpine
+    container_name: gate_entry_seed
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      PGPASSWORD: gate_password_123
+    volumes:
+      - ./init.sql:/seed.sql
+    command: >
+      sh -c "
+        until pg_isready -h db -U admin -d gate_entry_db; do sleep 1; done;
+        psql -h db -U admin -d gate_entry_db -f /seed.sql
+      "
+    networks:
+      - gate_entry_net
+    restart: "no"
 
   app:
     build: 
@@ -49,10 +70,8 @@ services:
       JWT_SECRET: super_secret_change_me_in_production
       PORT: 8080
     depends_on:
-      db:
-        condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
+      seed:
+        condition: service_completed_successfully   # Wait for seeding to finish
     networks:
       - gate_entry_net
 
