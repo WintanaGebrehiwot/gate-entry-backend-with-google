@@ -1,13 +1,15 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 	"time"
-	"context"  
-	
+
+	"gate_entry/internal/helpers"
 	"gate_entry/internal/middleware"
 	"gate_entry/internal/models"
 	"gate_entry/internal/repository"
+	"gate_entry/internal/response"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -27,79 +29,66 @@ func ProcessScanHandler(
 	return func(c *gin.Context) {
 		guardIDStr, ok := middleware.GetUserID(c)
 		if !ok {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+			response.Unauthorized(c, "Authentication required")
 			return
 		}
 		guardID, _ := uuid.Parse(guardIDStr)
 
 		var req ScanRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			response.ValidationError(c, err.Error(), "")
 			return
 		}
 		gateID, _ := uuid.Parse(req.GateID)
 
-		// Find device by QR token
 		device, err := deviceRepo.GetByQRToken(c.Request.Context(), req.DeviceQRToken)
 		if err != nil || device == nil {
 			recordScan(scanRepo, nil, nil, guardID, gateID, "scan", false, "Device not found")
-			c.JSON(http.StatusNotFound, gin.H{"error": "Device not found", "allowed": false})
+			response.NotFound(c, "Device not found")
 			return
 		}
 
-		// Check device status
 		if device.Status != "approved" {
 			reason := "Device is not approved"
 			recordScan(scanRepo, &device.ID, nil, guardID, gateID, "scan", false, reason)
-			c.JSON(http.StatusForbidden, gin.H{"error": reason, "allowed": false})
+			response.Forbidden(c, reason)
 			return
 		}
 
-		// Determine owner type and check access
 		var userID *uuid.UUID
 		allowed := false
 		failureReason := ""
 
 		switch device.OwnerType {
 		case "employee":
-			// Find user
 			user, err := userRepo.GetByID(c.Request.Context(), device.OwnerID)
 			if err != nil || user == nil || !user.IsActive {
 				failureReason = "User not found or inactive"
 			} else {
 				userID = &user.ID
-				// Employee always allowed if active and device approved
 				allowed = true
 			}
 		case "visitor":
 			visitorID := device.OwnerID
-			// Check active visit
 			visits, err := visitRepo.GetActiveVisits(c.Request.Context(), visitorID)
 			if err != nil || len(visits) == 0 {
 				failureReason = "No active visit found"
 			} else {
-				// Visitor allowed if any active visit exists
 				allowed = true
-				// userID stays nil for visitors (or we could set it to a special value)
 			}
 		default:
 			failureReason = "Unknown owner type"
 		}
 
-		// Record scan event
 		recordScan(scanRepo, &device.ID, userID, guardID, gateID, "scan", allowed, failureReason)
 
 		if allowed {
-			c.JSON(http.StatusOK, gin.H{
+			response.Success(c, "Access granted", gin.H{
 				"allowed": true,
 				"device":  device,
-				"message": "Access granted",
 			})
 		} else {
-			c.JSON(http.StatusForbidden, gin.H{
-				"allowed": false,
-				"reason":  failureReason,
-			})
+			response.Error(c, http.StatusForbidden, failureReason, "ACCESS_DENIED", failureReason, "")
 		}
 	}
 }
@@ -115,23 +104,30 @@ func recordScan(scanRepo repository.ScanEventRepository, deviceID, userID *uuid.
 		FailureReason: reason,
 		Timestamp:     time.Now(),
 	}
-	_ = scanRepo.Create(context.Background(), event) // Background context to not block response
+	_ = scanRepo.Create(context.Background(), event)
 }
 
 func ListScanEventsHandler(scanRepo repository.ScanEventRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// Filter by query params: device_id, user_id, guard_id, gate_id, start, end
-		limit := 100
-		offset := 0
-		var events []models.ScanEvent
-		var err error
+		pagination := helpers.GetPagination(c)
 
-		// For simplicity, return all recent events (could implement filtering later)
-		events, err = scanRepo.ListByTimeRange(c.Request.Context(), time.Now().Add(-24*time.Hour), time.Now(), limit, offset)
+		events, err := scanRepo.ListByTimeRange(c.Request.Context(), time.Now().Add(-24*time.Hour), time.Now(), pagination.Limit, (pagination.Page-1)*pagination.Limit)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			response.InternalError(c, "Failed to fetch scan events")
 			return
 		}
-		c.JSON(http.StatusOK, events)
+
+		total := len(events) // placeholder
+		metaMap := helpers.BuildPaginationMeta(pagination, total)
+		paginationMeta := response.PaginationMeta{
+			Page:       metaMap["page"].(int),
+			Limit:      metaMap["limit"].(int),
+			TotalItems: metaMap["totalItems"].(int),
+			TotalPages: metaMap["totalPages"].(int),
+			HasNext:    metaMap["hasNext"].(bool),
+			HasPrev:    metaMap["hasPrev"].(bool),
+		}
+
+		response.PaginatedSuccess(c, "Scan events fetched successfully", events, paginationMeta)
 	}
 }

@@ -1,71 +1,68 @@
 package handlers
 
 import (
-	"net/http"
-
+	"gate_entry/internal/helpers"
 	"gate_entry/internal/middleware"
 	"gate_entry/internal/models"
 	"gate_entry/internal/repository"
+	"gate_entry/internal/response"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
 
-// GetProfileHandler returns the authenticated user's profile.
 func GetProfileHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userIDStr, ok := middleware.GetUserID(c)
 		if !ok {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+			response.Unauthorized(c, "Authentication required")
 			return
 		}
 		userID, err := uuid.Parse(userIDStr)
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+			response.ValidationError(c, "Invalid user ID", "")
 			return
 		}
 
 		user, err := userRepo.GetByID(c.Request.Context(), userID)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
+			response.InternalError(c, "Database error")
 			return
 		}
 		if user == nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
+			response.NotFound(c, "User not found")
 			return
 		}
 
-		c.JSON(http.StatusOK, userToResponse(user))
+		response.Success(c, "Profile fetched successfully", userToResponse(user))
 	}
 }
 
-// UpdateProfileHandler updates the authenticated user's profile.
 func UpdateProfileHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userIDStr, ok := middleware.GetUserID(c)
 		if !ok {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+			response.Unauthorized(c, "Authentication required")
 			return
 		}
 		userID, err := uuid.Parse(userIDStr)
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+			response.ValidationError(c, "Invalid user ID", "")
 			return
 		}
 
 		user, err := userRepo.GetByID(c.Request.Context(), userID)
 		if err != nil || user == nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
+			response.NotFound(c, "User not found")
 			return
 		}
 
 		var updates map[string]interface{}
 		if err := c.ShouldBindJSON(&updates); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			response.ValidationError(c, err.Error(), "")
 			return
 		}
 
-		// Apply allowed updates (e.g., FullName, PhoneNumber, ProfilePhotoURL)
 		if val, ok := updates["full_name"]; ok {
 			if s, ok := val.(string); ok {
 				user.FullName = s
@@ -81,54 +78,62 @@ func UpdateProfileHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 				user.ProfilePhotoURL = s
 			}
 		}
-		// Prevent changing role, employee_id, or email here
 
 		if err := userRepo.Update(c.Request.Context(), user); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update profile"})
+			response.InternalError(c, "Failed to update profile")
 			return
 		}
 
-		c.JSON(http.StatusOK, userToResponse(user))
+		response.Success(c, "Profile updated successfully", userToResponse(user))
 	}
 }
 
-// ListUsersHandler returns a list of users (admin only).
 func ListUsersHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		role, _ := middleware.GetUserRole(c)
 		if role != "admin" {
-			c.JSON(http.StatusForbidden, gin.H{"error": "Admin access required"})
+			response.Forbidden(c, "Admin access required")
 			return
 		}
 
-		limit := 50
-		offset := 0
-		users, err := userRepo.List(c.Request.Context(), limit, offset)
+		pagination := helpers.GetPagination(c)
+		users, err := userRepo.List(c.Request.Context(), pagination.Limit, (pagination.Page-1)*pagination.Limit)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			response.InternalError(c, "Failed to fetch users")
 			return
 		}
 
-		response := make([]UserResponse, len(users))
+		responseData := make([]UserResponse, len(users))
 		for i, u := range users {
-			response[i] = userToResponse(&u)
+			responseData[i] = userToResponse(&u)
 		}
-		c.JSON(http.StatusOK, response)
+
+		total := len(users) // placeholder
+		metaMap := helpers.BuildPaginationMeta(pagination, total)
+		paginationMeta := response.PaginationMeta{
+			Page:       metaMap["page"].(int),
+			Limit:      metaMap["limit"].(int),
+			TotalItems: metaMap["totalItems"].(int),
+			TotalPages: metaMap["totalPages"].(int),
+			HasNext:    metaMap["hasNext"].(bool),
+			HasPrev:    metaMap["hasPrev"].(bool),
+		}
+
+		response.PaginatedSuccess(c, "Users fetched successfully", responseData, paginationMeta)
 	}
 }
 
-// CreateUserHandler creates a new user (admin only).
 func CreateUserHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		role, _ := middleware.GetUserRole(c)
 		if role != "admin" {
-			c.JSON(http.StatusForbidden, gin.H{"error": "Admin access required"})
+			response.Forbidden(c, "Admin access required")
 			return
 		}
 
 		var user models.User
 		if err := c.ShouldBindJSON(&user); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			response.ValidationError(c, err.Error(), "")
 			return
 		}
 
@@ -136,14 +141,13 @@ func CreateUserHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 			user.Role = "employee"
 		}
 		if err := userRepo.Create(c.Request.Context(), &user); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create user"})
+			response.InternalError(c, "Failed to create user")
 			return
 		}
-		c.JSON(http.StatusCreated, userToResponse(&user))
+		response.Created(c, "User created successfully", userToResponse(&user))
 	}
 }
 
-// Helper
 func userToResponse(u *models.User) UserResponse {
 	return UserResponse{
 		ID:         u.ID,

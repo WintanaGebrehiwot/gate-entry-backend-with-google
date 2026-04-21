@@ -7,6 +7,7 @@ import (
 	"gate_entry/internal/config"
 	"gate_entry/internal/models"
 	"gate_entry/internal/repository"
+	"gate_entry/internal/response"
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt"
@@ -15,11 +16,11 @@ import (
 )
 
 type RegisterRequest struct {
-	FullName     string `json:"full_name" binding:"required"`
-	Email        string `json:"email" binding:"required,email"`
-	Password     string `json:"password" binding:"required,min=6"`
-	PhoneNumber  string `json:"phone_number"`
-	EmployeeID   string `json:"employee_id" binding:"required"`
+	FullName    string `json:"full_name" binding:"required"`
+	Email       string `json:"email" binding:"required,email"`
+	Password    string `json:"password" binding:"required,min=6"`
+	PhoneNumber string `json:"phone_number"`
+	EmployeeID  string `json:"employee_id" binding:"required"`
 }
 
 type LoginRequest struct {
@@ -34,11 +35,11 @@ type AuthResponse struct {
 }
 
 type UserResponse struct {
-	ID          uuid.UUID `json:"id"`
-	FullName    string    `json:"full_name"`
-	Email       string    `json:"email"`
-	Role        string    `json:"role"`
-	EmployeeID  string    `json:"employee_id"`
+	ID         uuid.UUID `json:"id"`
+	FullName   string    `json:"full_name"`
+	Email      string    `json:"email"`
+	Role       string    `json:"role"`
+	EmployeeID string    `json:"employee_id"`
 }
 
 // RegisterHandler creates a new user with role "employee" and an email/password account.
@@ -46,21 +47,21 @@ func RegisterHandler(userRepo repository.UserRepository, accountRepo repository.
 	return func(c *gin.Context) {
 		var req RegisterRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			response.ValidationError(c, err.Error(), "")
 			return
 		}
 
 		// Check if email already exists
 		existing, _ := userRepo.GetByEmail(c.Request.Context(), req.Email)
 		if existing != nil {
-			c.JSON(http.StatusConflict, gin.H{"error": "Email already registered"})
+			response.Error(c, http.StatusConflict, "Email already registered", "EMAIL_EXISTS", "Email already registered", "email")
 			return
 		}
 
 		// Hash password
 		hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to hash password"})
+			response.InternalError(c, "Failed to process password")
 			return
 		}
 		hashedStr := string(hashedPassword)
@@ -75,7 +76,7 @@ func RegisterHandler(userRepo repository.UserRepository, accountRepo repository.
 			IsActive:     true,
 		}
 		if err := userRepo.Create(c.Request.Context(), user); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create user"})
+			response.InternalError(c, "Failed to create user")
 			return
 		}
 
@@ -88,20 +89,17 @@ func RegisterHandler(userRepo repository.UserRepository, accountRepo repository.
 			PasswordHash:   &hashedStr,
 		}
 		if err := accountRepo.Create(c.Request.Context(), account); err != nil {
-			// Rollback user creation? In production, use a transaction.
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create account"})
+			// In production, consider rolling back user creation with a transaction
+			response.InternalError(c, "Failed to create account")
 			return
 		}
 
-		c.JSON(http.StatusCreated, gin.H{
-			"message": "Registration successful",
-			"user": UserResponse{
-				ID:         user.ID,
-				FullName:   user.FullName,
-				Email:      user.ContactEmail,
-				Role:       user.Role,
-				EmployeeID: user.EmployeeID,
-			},
+		response.Created(c, "Registration successful", UserResponse{
+			ID:         user.ID,
+			FullName:   user.FullName,
+			Email:      user.ContactEmail,
+			Role:       user.Role,
+			EmployeeID: user.EmployeeID,
 		})
 	}
 }
@@ -111,31 +109,31 @@ func LoginHandler(cfg *config.Config, userRepo repository.UserRepository, accoun
 	return func(c *gin.Context) {
 		var req LoginRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			response.ValidationError(c, err.Error(), "")
 			return
 		}
 
 		// Find user by email
 		user, err := userRepo.GetByEmail(c.Request.Context(), req.Email)
 		if err != nil || user == nil {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid email or password"})
+			response.Unauthorized(c, "Invalid email or password")
 			return
 		}
 		if !user.IsActive {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "Account is inactive"})
+			response.Unauthorized(c, "Account is inactive")
 			return
 		}
 
 		// Get email account
 		account, err := accountRepo.GetByUserAndProvider(c.Request.Context(), user.ID, "email")
 		if err != nil || account == nil || account.PasswordHash == nil {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid email or password"})
+			response.Unauthorized(c, "Invalid email or password")
 			return
 		}
 
 		// Compare password
 		if err := bcrypt.CompareHashAndPassword([]byte(*account.PasswordHash), []byte(req.Password)); err != nil {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid email or password"})
+			response.Unauthorized(c, "Invalid email or password")
 			return
 		}
 
@@ -149,11 +147,11 @@ func LoginHandler(cfg *config.Config, userRepo repository.UserRepository, accoun
 		})
 		tokenString, err := token.SignedString([]byte(cfg.JWTSecret))
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to generate token"})
+			response.InternalError(c, "Failed to generate token")
 			return
 		}
 
-		c.JSON(http.StatusOK, AuthResponse{
+		response.Success(c, "Login successful", AuthResponse{
 			Token: tokenString,
 			User: UserResponse{
 				ID:         user.ID,
@@ -170,13 +168,13 @@ func LoginHandler(cfg *config.Config, userRepo repository.UserRepository, accoun
 // ForgotPasswordHandler initiates password reset (stub).
 func ForgotPasswordHandler(userRepo repository.UserRepository, pwdRepo repository.PasswordResetTokenRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.JSON(http.StatusNotImplemented, gin.H{"error": "Not implemented yet"})
+		response.Error(c, http.StatusNotImplemented, "Not implemented yet", "NOT_IMPLEMENTED", "Password reset not yet implemented", "")
 	}
 }
 
 // ResetPasswordHandler resets password using token (stub).
 func ResetPasswordHandler(userRepo repository.UserRepository, pwdRepo repository.PasswordResetTokenRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.JSON(http.StatusNotImplemented, gin.H{"error": "Not implemented yet"})
+		response.Error(c, http.StatusNotImplemented, "Not implemented yet", "NOT_IMPLEMENTED", "Password reset not yet implemented", "")
 	}
 }

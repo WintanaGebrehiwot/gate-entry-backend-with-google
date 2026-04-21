@@ -1,11 +1,11 @@
 package handlers
 
 import (
-	"net/http"
-
+	"gate_entry/internal/helpers"
 	"gate_entry/internal/middleware"
 	"gate_entry/internal/models"
 	"gate_entry/internal/repository"
+	"gate_entry/internal/response"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -13,19 +13,35 @@ import (
 
 func ListVisitorsHandler(visitorRepo repository.VisitorRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		pagination := helpers.GetPagination(c)
 		blacklisted := c.Query("blacklisted")
+
 		var visitors []models.Visitor
 		var err error
+
 		if blacklisted == "true" {
-			visitors, err = visitorRepo.ListBlacklisted(c.Request.Context(), 100, 0)
+			visitors, err = visitorRepo.ListBlacklisted(c.Request.Context(), pagination.Limit, (pagination.Page-1)*pagination.Limit)
 		} else {
-			visitors, err = visitorRepo.List(c.Request.Context(), 100, 0)
+			visitors, err = visitorRepo.List(c.Request.Context(), pagination.Limit, (pagination.Page-1)*pagination.Limit)
 		}
+
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			response.InternalError(c, "Failed to fetch visitors")
 			return
 		}
-		c.JSON(http.StatusOK, visitors)
+
+		total := len(visitors) // placeholder
+		metaMap := helpers.BuildPaginationMeta(pagination, total)
+		paginationMeta := response.PaginationMeta{
+			Page:       metaMap["page"].(int),
+			Limit:      metaMap["limit"].(int),
+			TotalItems: metaMap["totalItems"].(int),
+			TotalPages: metaMap["totalPages"].(int),
+			HasNext:    metaMap["hasNext"].(bool),
+			HasPrev:    metaMap["hasPrev"].(bool),
+		}
+
+		response.PaginatedSuccess(c, "Visitors fetched successfully", visitors, paginationMeta)
 	}
 }
 
@@ -33,14 +49,14 @@ func CreateVisitorHandler(visitorRepo repository.VisitorRepository) gin.HandlerF
 	return func(c *gin.Context) {
 		var visitor models.Visitor
 		if err := c.ShouldBindJSON(&visitor); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			response.ValidationError(c, err.Error(), "")
 			return
 		}
 		if err := visitorRepo.Create(c.Request.Context(), &visitor); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			response.InternalError(c, "Failed to create visitor")
 			return
 		}
-		c.JSON(http.StatusCreated, visitor)
+		response.Created(c, "Visitor created successfully", visitor)
 	}
 }
 
@@ -49,19 +65,19 @@ func GetVisitorHandler(visitorRepo repository.VisitorRepository) gin.HandlerFunc
 		idStr := c.Param("id")
 		id, err := uuid.Parse(idStr)
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid visitor ID"})
+			response.ValidationError(c, "Invalid visitor ID", "id")
 			return
 		}
 		visitor, err := visitorRepo.GetByID(c.Request.Context(), id)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			response.InternalError(c, "Failed to fetch visitor")
 			return
 		}
 		if visitor == nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Visitor not found"})
+			response.NotFound(c, "Visitor not found")
 			return
 		}
-		c.JSON(http.StatusOK, visitor)
+		response.Success(c, "Visitor fetched successfully", visitor)
 	}
 }
 
@@ -70,20 +86,19 @@ func UpdateVisitorHandler(visitorRepo repository.VisitorRepository) gin.HandlerF
 		idStr := c.Param("id")
 		id, err := uuid.Parse(idStr)
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid visitor ID"})
+			response.ValidationError(c, "Invalid visitor ID", "id")
 			return
 		}
 		visitor, err := visitorRepo.GetByID(c.Request.Context(), id)
 		if err != nil || visitor == nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Visitor not found"})
+			response.NotFound(c, "Visitor not found")
 			return
 		}
 		var updates models.Visitor
 		if err := c.ShouldBindJSON(&updates); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			response.ValidationError(c, err.Error(), "")
 			return
 		}
-		// Apply allowed fields
 		if updates.FullName != "" {
 			visitor.FullName = updates.FullName
 		}
@@ -99,12 +114,11 @@ func UpdateVisitorHandler(visitorRepo repository.VisitorRepository) gin.HandlerF
 		if updates.IDCardNumber != "" {
 			visitor.IDCardNumber = updates.IDCardNumber
 		}
-		// Blacklist handled separately
 		if err := visitorRepo.Update(c.Request.Context(), visitor); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			response.InternalError(c, "Failed to update visitor")
 			return
 		}
-		c.JSON(http.StatusOK, visitor)
+		response.Success(c, "Visitor updated successfully", visitor)
 	}
 }
 
@@ -112,18 +126,18 @@ func BlacklistVisitorHandler(visitorRepo repository.VisitorRepository, auditRepo
 	return func(c *gin.Context) {
 		role, _ := middleware.GetUserRole(c)
 		if role != "admin" && role != "security_manager" {
-			c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient permissions"})
+			response.Forbidden(c, "Insufficient permissions")
 			return
 		}
 		idStr := c.Param("id")
 		id, err := uuid.Parse(idStr)
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid visitor ID"})
+			response.ValidationError(c, "Invalid visitor ID", "id")
 			return
 		}
 		visitor, err := visitorRepo.GetByID(c.Request.Context(), id)
 		if err != nil || visitor == nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Visitor not found"})
+			response.NotFound(c, "Visitor not found")
 			return
 		}
 
@@ -131,14 +145,14 @@ func BlacklistVisitorHandler(visitorRepo repository.VisitorRepository, auditRepo
 			Reason string `json:"reason" binding:"required"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			response.ValidationError(c, err.Error(), "reason")
 			return
 		}
 
 		visitor.IsBlacklisted = true
 		visitor.BlacklistReason = req.Reason
 		if err := visitorRepo.Update(c.Request.Context(), visitor); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			response.InternalError(c, "Failed to blacklist visitor")
 			return
 		}
 
@@ -152,6 +166,6 @@ func BlacklistVisitorHandler(visitorRepo repository.VisitorRepository, auditRepo
 			Details:    models.JSONB{"reason": req.Reason},
 		})
 
-		c.JSON(http.StatusOK, visitor)
+		response.Success(c, "Visitor blacklisted successfully", visitor)
 	}
 }
