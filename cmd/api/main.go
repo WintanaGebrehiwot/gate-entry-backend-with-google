@@ -9,8 +9,11 @@ import (
 	"gate_entry/internal/handlers"
 	"gate_entry/internal/middleware"
 	"gate_entry/internal/repository"
+	"gate_entry/internal/response"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 func main() {
@@ -22,7 +25,6 @@ func main() {
 
 	// 2. Connect to database with GORM
 	dbCfg := database.DefaultConfig(cfg.DatabaseURL)
-	// Set log level based on environment
 	if os.Getenv("ENV") == "production" {
 		dbCfg.LogLevel = 2 // Silent in production
 	} else {
@@ -40,23 +42,20 @@ func main() {
 	deviceRepo := repository.NewDeviceRepository(db)
 	visitorRepo := repository.NewVisitorRepository(db)
 	visitRepo := repository.NewVisitRepository(db)
-	accountRepo := repository.NewAccountRepository(db)                
+	accountRepo := repository.NewAccountRepository(db)
 	scanEventRepo := repository.NewScanEventRepository(db)
 	auditLogRepo := repository.NewAuditLogRepository(db)
-	passwordResetRepo := repository.NewPasswordResetTokenRepository(db) 
+	passwordResetRepo := repository.NewPasswordResetTokenRepository(db)
 
 	// 4. Setup Gin router
 	router := gin.Default()
 	router.SetTrustedProxies(nil)
 
-	// Health check
-	router.GET("/", func(c *gin.Context) {
-		c.JSON(200, gin.H{
-			"message":  "Gate Access Control API is running",
-			"status":   "success",
-			"database": "connected",
-		})
-	})
+	// 🌐 Global middleware: Request ID for all routes
+	router.Use(RequestIDMiddleware())
+
+	// Health check (public)
+	router.GET("/", healthCheckHandler(db))
 
 	// 5. Public routes (no authentication required)
 	authGroup := router.Group("/auth")
@@ -112,19 +111,51 @@ func main() {
 		protected.GET("/audit-logs", handlers.ListAuditLogsHandler(auditLogRepo))
 	}
 
-	// 7. Middleware test route (for debugging)
-	router.GET("/protected-test", middleware.AuthMiddleware(cfg, userRepo), func(c *gin.Context) {
-		userID, _ := middleware.GetUserID(c)
-		role, _ := middleware.GetUserRole(c)
-		c.JSON(200, gin.H{
-			"user_id": userID,
-			"role":    role,
-		})
-	})
+	// 7. Middleware test route (protected)
+	router.GET("/protected-test", middleware.AuthMiddleware(cfg, userRepo), protectedTestHandler())
 
 	// 8. Start server
 	log.Printf("Server starting on port %s", cfg.Port)
 	if err := router.Run(":" + cfg.Port); err != nil {
 		log.Fatal("Failed to start server:", err)
+	}
+}
+
+// RequestIDMiddleware generates a unique request ID for every request.
+func RequestIDMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		requestID := uuid.New().String()
+		c.Set(middleware.ContextRequestIDKey, requestID)
+		c.Header("X-Request-ID", requestID)
+		c.Next()
+	}
+}
+
+// healthCheckHandler returns a consistent health check response.
+func healthCheckHandler(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		status := "connected"
+		sqlDB, err := db.DB()
+		if err != nil {
+			status = "error"
+		} else if err := sqlDB.Ping(); err != nil {
+			status = "disconnected"
+		}
+		response.Success(c, "Gate Access Control API is running", gin.H{
+			"status":   "success",
+			"database": status,
+		})
+	}
+}
+
+// protectedTestHandler for debugging auth middleware.
+func protectedTestHandler() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		userID, _ := middleware.GetUserID(c)
+		role, _ := middleware.GetUserRole(c)
+		response.Success(c, "Protected test endpoint", gin.H{
+			"user_id": userID,
+			"role":    role,
+		})
 	}
 }

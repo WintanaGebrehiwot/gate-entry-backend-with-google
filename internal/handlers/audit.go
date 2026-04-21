@@ -1,12 +1,13 @@
 package handlers
 
 import (
-	"net/http"
 	"time"
 
+	"gate_entry/internal/helpers"
 	"gate_entry/internal/middleware"
-	"gate_entry/internal/models"   // <-- ADD THIS
+	"gate_entry/internal/models"
 	"gate_entry/internal/repository"
+	"gate_entry/internal/response"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -16,9 +17,11 @@ func ListAuditLogsHandler(auditRepo repository.AuditLogRepository) gin.HandlerFu
 	return func(c *gin.Context) {
 		role, _ := middleware.GetUserRole(c)
 		if role != "admin" && role != "security_manager" {
-			c.JSON(http.StatusForbidden, gin.H{"error": "Admin access required"})
+			response.Forbidden(c, "Admin access required")
 			return
 		}
+
+		pagination := helpers.GetPagination(c)
 
 		actorIDStr := c.Query("actor_id")
 		targetType := c.Query("target_type")
@@ -30,27 +33,39 @@ func ListAuditLogsHandler(auditRepo repository.AuditLogRepository) gin.HandlerFu
 		if actorIDStr != "" {
 			actorID, err := uuid.Parse(actorIDStr)
 			if err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid actor_id"})
+				response.ValidationError(c, "Invalid actor_id", "actor_id")
 				return
 			}
-			logs, err = auditRepo.ListByActor(c.Request.Context(), actorID, 100, 0)
+			logs, err = auditRepo.ListByActor(c.Request.Context(), actorID, pagination.Limit, (pagination.Page-1)*pagination.Limit)
 		} else if targetType != "" && targetIDStr != "" {
 			targetID, err := uuid.Parse(targetIDStr)
 			if err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid target_id"})
+				response.ValidationError(c, "Invalid target_id", "target_id")
 				return
 			}
-			logs, err = auditRepo.ListByTarget(c.Request.Context(), targetType, targetID, 100, 0)
+			logs, err = auditRepo.ListByTarget(c.Request.Context(), targetType, targetID, pagination.Limit, (pagination.Page-1)*pagination.Limit)
 		} else {
-			// Default: last 7 days
 			now := time.Now()
-			logs, err = auditRepo.ListByTimeRange(c.Request.Context(), now.AddDate(0, 0, -7), now, 100, 0)
+			logs, err = auditRepo.ListByTimeRange(c.Request.Context(), now.AddDate(0, 0, -7), now, pagination.Limit, (pagination.Page-1)*pagination.Limit)
 		}
 
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			response.InternalError(c, "Failed to fetch audit logs")
 			return
 		}
-		c.JSON(http.StatusOK, logs)
+
+		// Placeholder total count – replace with actual total count query
+		total := len(logs)
+		metaMap := helpers.BuildPaginationMeta(pagination, total)
+		paginationMeta := response.PaginationMeta{
+			Page:       metaMap["page"].(int),
+			Limit:      metaMap["limit"].(int),
+			TotalItems: metaMap["totalItems"].(int),
+			TotalPages: metaMap["totalPages"].(int),
+			HasNext:    metaMap["hasNext"].(bool),
+			HasPrev:    metaMap["hasPrev"].(bool),
+		}
+
+		response.PaginatedSuccess(c, "Audit logs fetched successfully", logs, paginationMeta)
 	}
-}
+} 
