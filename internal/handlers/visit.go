@@ -1,11 +1,12 @@
 package handlers
 
 import (
-	"net/http"
 	"time"
 
+	"gate_entry/internal/helpers"
 	"gate_entry/internal/models"
 	"gate_entry/internal/repository"
+	"gate_entry/internal/response"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -13,26 +14,41 @@ import (
 
 func ListVisitsHandler(visitRepo repository.VisitRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		pagination := helpers.GetPagination(c)
 		visitorIDStr := c.Query("visitor_id")
+
 		var visits []models.Visit
 		var err error
+
 		if visitorIDStr != "" {
 			visitorID, err := uuid.Parse(visitorIDStr)
 			if err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid visitor_id"})
+				response.ValidationError(c, "Invalid visitor_id", "visitor_id")
 				return
 			}
-			visits, err = visitRepo.GetByVisitor(c.Request.Context(), visitorID, 100, 0)
+			visits, err = visitRepo.GetByVisitor(c.Request.Context(), visitorID, pagination.Limit, (pagination.Page-1)*pagination.Limit)
 		} else {
-			// Not implemented in repo: a general list, but we can do visitor-based for now.
-			c.JSON(http.StatusBadRequest, gin.H{"error": "visitor_id query parameter required"})
+			response.ValidationError(c, "visitor_id query parameter required", "visitor_id")
 			return
 		}
+
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			response.InternalError(c, "Failed to fetch visits")
 			return
 		}
-		c.JSON(http.StatusOK, visits)
+
+		total := len(visits) // placeholder
+		metaMap := helpers.BuildPaginationMeta(pagination, total)
+		paginationMeta := response.PaginationMeta{
+			Page:       metaMap["page"].(int),
+			Limit:      metaMap["limit"].(int),
+			TotalItems: metaMap["totalItems"].(int),
+			TotalPages: metaMap["totalPages"].(int),
+			HasNext:    metaMap["hasNext"].(bool),
+			HasPrev:    metaMap["hasPrev"].(bool),
+		}
+
+		response.PaginatedSuccess(c, "Visits fetched successfully", visits, paginationMeta)
 	}
 }
 
@@ -40,26 +56,25 @@ func CreateVisitHandler(visitRepo repository.VisitRepository, visitorRepo reposi
 	return func(c *gin.Context) {
 		var visit models.Visit
 		if err := c.ShouldBindJSON(&visit); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			response.ValidationError(c, err.Error(), "")
 			return
 		}
-		// Verify visitor exists and is not blacklisted
+
 		visitor, err := visitorRepo.GetByID(c.Request.Context(), visit.VisitorID)
 		if err != nil || visitor == nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Visitor not found"})
+			response.ValidationError(c, "Visitor not found", "visitor_id")
 			return
 		}
 		if visitor.IsBlacklisted {
-			c.JSON(http.StatusForbidden, gin.H{"error": "Visitor is blacklisted"})
+			response.Forbidden(c, "Visitor is blacklisted")
 			return
 		}
-		// Validate dates
 		if visit.ValidFrom.IsZero() || visit.ValidUntil.IsZero() {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "valid_from and valid_until are required"})
+			response.ValidationError(c, "valid_from and valid_until are required", "")
 			return
 		}
 		if visit.ValidUntil.Before(visit.ValidFrom) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "valid_until must be after valid_from"})
+			response.ValidationError(c, "valid_until must be after valid_from", "valid_until")
 			return
 		}
 		if visit.Status == "" {
@@ -68,10 +83,10 @@ func CreateVisitHandler(visitRepo repository.VisitRepository, visitorRepo reposi
 		visit.CreatedAt = time.Now()
 
 		if err := visitRepo.Create(c.Request.Context(), &visit); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			response.InternalError(c, "Failed to create visit")
 			return
 		}
-		c.JSON(http.StatusCreated, visit)
+		response.Created(c, "Visit created successfully", visit)
 	}
 }
 
@@ -80,18 +95,18 @@ func GetVisitHandler(visitRepo repository.VisitRepository) gin.HandlerFunc {
 		idStr := c.Param("id")
 		id, err := uuid.Parse(idStr)
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid visit ID"})
+			response.ValidationError(c, "Invalid visit ID", "id")
 			return
 		}
 		visit, err := visitRepo.GetByID(c.Request.Context(), id)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			response.InternalError(c, "Failed to fetch visit")
 			return
 		}
 		if visit == nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Visit not found"})
+			response.NotFound(c, "Visit not found")
 			return
 		}
-		c.JSON(http.StatusOK, visit)
+		response.Success(c, "Visit fetched successfully", visit)
 	}
 }
