@@ -40,10 +40,10 @@ func main() {
 	deviceRepo := repository.NewDeviceRepository(db)
 	visitorRepo := repository.NewVisitorRepository(db)
 	visitRepo := repository.NewVisitRepository(db)
-	accountRepo := repository.NewAccountRepository(db)                // <-- Uncommented
+	accountRepo := repository.NewAccountRepository(db)                
 	scanEventRepo := repository.NewScanEventRepository(db)
 	auditLogRepo := repository.NewAuditLogRepository(db)
-	passwordResetRepo := repository.NewPasswordResetTokenRepository(db) // <-- Uncommented
+	passwordResetRepo := repository.NewPasswordResetTokenRepository(db) 
 
 	// 4. Setup Gin router
 	router := gin.Default()
