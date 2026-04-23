@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 	"os"
+	"time"
 
 	"gate_entry/internal/config"
 	"gate_entry/internal/database"
@@ -14,10 +15,12 @@ import (
 	// Swagger
 	_ "gate_entry/docs"
 
+	"github.com/gin-contrib/cors"
+	"github.com/gin-gonic/gin"
+
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
 
-	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
@@ -46,6 +49,7 @@ func main() {
 
 	// 2. Connect to database with GORM
 	dbCfg := database.DefaultConfig(cfg.DatabaseURL)
+
 	if os.Getenv("ENV") == "production" {
 		dbCfg.LogLevel = 2 // Silent in production
 	} else {
@@ -71,6 +75,31 @@ func main() {
 	// 4. Setup Gin router
 	router := gin.Default()
 	router.SetTrustedProxies(nil)
+
+	// CORS middleware
+	router.Use(cors.New(cors.Config{
+		AllowOrigins: []string{
+			"http://localhost:3000",
+		},
+		AllowMethods: []string{
+			"GET",
+			"POST",
+			"PUT",
+			"PATCH",
+			"DELETE",
+			"OPTIONS",
+		},
+		AllowHeaders: []string{
+			"Origin",
+			"Content-Type",
+			"Authorization",
+		},
+		ExposeHeaders: []string{
+			"Content-Length",
+		},
+		AllowCredentials: true,
+		MaxAge:           12 * time.Hour,
+	}))
 
 	// Swagger UI route
 	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
@@ -166,7 +195,7 @@ func main() {
 		protected.GET("/audit-logs/:id", middleware.RequireRole("admin"), handlers.GetAuditLogHandler(auditLogRepo))
 	}
 
-	// 8. Start server
+	// 7. Start server
 	log.Printf("Server starting on port %s", cfg.Port)
 
 	if err := router.Run(":" + cfg.Port); err != nil {
