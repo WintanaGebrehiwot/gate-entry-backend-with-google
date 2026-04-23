@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"net/http"
 	"time"
 
 	"gate_entry/internal/helpers"
@@ -19,19 +20,20 @@ func ListDevicesHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc 
 		status := c.Query("status")
 
 		var devices []models.Device
+		var total int64
 		var err error
+
 		if status != "" {
-			devices, err = deviceRepo.ListByStatus(c.Request.Context(), status, pagination.Limit, (pagination.Page-1)*pagination.Limit)
+			devices, total, err = deviceRepo.ListByStatusWithCount(c.Request.Context(), status, pagination.Limit, (pagination.Page-1)*pagination.Limit)
 		} else {
-			devices, err = deviceRepo.List(c.Request.Context(), pagination.Limit, (pagination.Page-1)*pagination.Limit)
+			devices, total, err = deviceRepo.ListWithCount(c.Request.Context(), pagination.Limit, (pagination.Page-1)*pagination.Limit)
 		}
 		if err != nil {
 			response.InternalError(c, "Failed to fetch devices")
 			return
 		}
 
-		total := len(devices) // placeholder
-		metaMap := helpers.BuildPaginationMeta(pagination, total)
+		metaMap := helpers.BuildPaginationMeta(pagination, int(total))
 		paginationMeta := response.PaginationMeta{
 			Page:       metaMap["page"].(int),
 			Limit:      metaMap["limit"].(int),
@@ -41,7 +43,28 @@ func ListDevicesHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc 
 			HasPrev:    metaMap["hasPrev"].(bool),
 		}
 
-		response.PaginatedSuccess(c, "Devices fetched successfully", devices, paginationMeta)
+		response.PaginatedSuccess(c, "Devices fetched", devices, paginationMeta)
+	}
+}
+
+func ListPendingDevicesHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		pagination := helpers.GetPagination(c)
+		devices, total, err := deviceRepo.ListByStatusWithCount(c.Request.Context(), "pending_approval", pagination.Limit, (pagination.Page-1)*pagination.Limit)
+		if err != nil {
+			response.InternalError(c, "Failed to fetch pending devices")
+			return
+		}
+		metaMap := helpers.BuildPaginationMeta(pagination, int(total))
+		paginationMeta := response.PaginationMeta{
+			Page:       metaMap["page"].(int),
+			Limit:      metaMap["limit"].(int),
+			TotalItems: metaMap["totalItems"].(int),
+			TotalPages: metaMap["totalPages"].(int),
+			HasNext:    metaMap["hasNext"].(bool),
+			HasPrev:    metaMap["hasPrev"].(bool),
+		}
+		response.PaginatedSuccess(c, "Pending devices fetched", devices, paginationMeta)
 	}
 }
 
@@ -63,43 +86,35 @@ func RegisterDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFu
 			}
 		}
 
+		// Generate QR token if not provided
+		if device.QRToken == nil {
+			token := uuid.New().String()
+			device.QRToken = &token
+		}
+
 		if err := deviceRepo.Create(c.Request.Context(), &device); err != nil {
 			response.InternalError(c, "Failed to register device")
 			return
 		}
-		response.Created(c, "Device registered successfully", device)
+		response.Created(c, "Device registered", device)
 	}
 }
 
 func GetDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		idStr := c.Param("id")
-		id, err := uuid.Parse(idStr)
-		if err != nil {
-			response.ValidationError(c, "Invalid device ID", "id")
-			return
-		}
+		id, _ := uuid.Parse(c.Param("id"))
 		device, err := deviceRepo.GetByID(c.Request.Context(), id)
-		if err != nil {
-			response.InternalError(c, "Failed to fetch device")
-			return
-		}
-		if device == nil {
+		if err != nil || device == nil {
 			response.NotFound(c, "Device not found")
 			return
 		}
-		response.Success(c, "Device fetched successfully", device)
+		response.Success(c, "Device fetched", device)
 	}
 }
 
 func UpdateDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		idStr := c.Param("id")
-		id, err := uuid.Parse(idStr)
-		if err != nil {
-			response.ValidationError(c, "Invalid device ID", "id")
-			return
-		}
+		id, _ := uuid.Parse(c.Param("id"))
 		device, err := deviceRepo.GetByID(c.Request.Context(), id)
 		if err != nil || device == nil {
 			response.NotFound(c, "Device not found")
@@ -112,21 +127,12 @@ func UpdateDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc
 			return
 		}
 
-		if updates.AssetTag != nil {
-			device.AssetTag = updates.AssetTag
-		}
-		if updates.Brand != "" {
-			device.Brand = updates.Brand
-		}
-		if updates.Model != "" {
-			device.Model = updates.Model
-		}
-		if updates.FrontPhotoURL != "" {
-			device.FrontPhotoURL = updates.FrontPhotoURL
-		}
-		if updates.BackPhotoURL != "" {
-			device.BackPhotoURL = updates.BackPhotoURL
-		}
+		device.AssetTag = updates.AssetTag
+		device.Brand = updates.Brand
+		device.Model = updates.Model
+		device.FrontPhotoURL = updates.FrontPhotoURL
+		device.BackPhotoURL = updates.BackPhotoURL
+		device.Status = updates.Status
 
 		if userIDStr, ok := middleware.GetUserID(c); ok {
 			if uid, err := uuid.Parse(userIDStr); err == nil {
@@ -138,23 +144,30 @@ func UpdateDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc
 			response.InternalError(c, "Failed to update device")
 			return
 		}
-		response.Success(c, "Device updated successfully", device)
+		response.Success(c, "Device updated", device)
+	}
+}
+
+func PatchDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, _ := uuid.Parse(c.Param("id"))
+		var updates map[string]interface{}
+		if err := c.ShouldBindJSON(&updates); err != nil {
+			response.ValidationError(c, err.Error(), "")
+			return
+		}
+		if err := deviceRepo.UpdateFields(c.Request.Context(), id, updates); err != nil {
+			response.InternalError(c, "Update failed")
+			return
+		}
+		updated, _ := deviceRepo.GetByID(c.Request.Context(), id)
+		response.Success(c, "Device updated", updated)
 	}
 }
 
 func ApproveDeviceHandler(deviceRepo repository.DeviceRepository, auditRepo repository.AuditLogRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		role, _ := middleware.GetUserRole(c)
-		if role != "admin" && role != "security_manager" {
-			response.Forbidden(c, "Insufficient permissions")
-			return
-		}
-		idStr := c.Param("id")
-		id, err := uuid.Parse(idStr)
-		if err != nil {
-			response.ValidationError(c, "Invalid device ID", "id")
-			return
-		}
+		id, _ := uuid.Parse(c.Param("id"))
 		device, err := deviceRepo.GetByID(c.Request.Context(), id)
 		if err != nil || device == nil {
 			response.NotFound(c, "Device not found")
@@ -165,8 +178,7 @@ func ApproveDeviceHandler(deviceRepo repository.DeviceRepository, auditRepo repo
 			return
 		}
 
-		userIDStr, _ := middleware.GetUserID(c)
-		approverID, _ := uuid.Parse(userIDStr)
+		approverID, _ := uuid.Parse(middleware.GetUserID(c))
 		now := time.Now()
 		device.Status = "approved"
 		device.ApprovedBy = &approverID
@@ -182,26 +194,15 @@ func ApproveDeviceHandler(deviceRepo repository.DeviceRepository, auditRepo repo
 			Action:     "approve_device",
 			TargetType: "device",
 			TargetID:   &device.ID,
-			Details:    models.JSONB{"status": "approved"},
 		})
 
-		response.Success(c, "Device approved successfully", device)
+		response.Success(c, "Device approved", device)
 	}
 }
 
 func RejectDeviceHandler(deviceRepo repository.DeviceRepository, auditRepo repository.AuditLogRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		role, _ := middleware.GetUserRole(c)
-		if role != "admin" && role != "security_manager" {
-			response.Forbidden(c, "Insufficient permissions")
-			return
-		}
-		idStr := c.Param("id")
-		id, err := uuid.Parse(idStr)
-		if err != nil {
-			response.ValidationError(c, "Invalid device ID", "id")
-			return
-		}
+		id, _ := uuid.Parse(c.Param("id"))
 		device, err := deviceRepo.GetByID(c.Request.Context(), id)
 		if err != nil || device == nil {
 			response.NotFound(c, "Device not found")
@@ -212,16 +213,13 @@ func RejectDeviceHandler(deviceRepo repository.DeviceRepository, auditRepo repos
 			return
 		}
 
-		var req struct {
-			Reason string `json:"rejection_reason" binding:"required"`
-		}
+		var req struct{ Reason string `json:"rejection_reason" binding:"required"` }
 		if err := c.ShouldBindJSON(&req); err != nil {
 			response.ValidationError(c, err.Error(), "rejection_reason")
 			return
 		}
 
-		userIDStr, _ := middleware.GetUserID(c)
-		approverID, _ := uuid.Parse(userIDStr)
+		approverID, _ := uuid.Parse(middleware.GetUserID(c))
 		now := time.Now()
 		device.Status = "rejected"
 		device.ApprovedBy = &approverID
@@ -242,5 +240,19 @@ func RejectDeviceHandler(deviceRepo repository.DeviceRepository, auditRepo repos
 		})
 
 		response.Success(c, "Device rejected", device)
+	}
+}
+
+func GenerateStickerHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, _ := uuid.Parse(c.Param("id"))
+		device, err := deviceRepo.GetByID(c.Request.Context(), id)
+		if err != nil || device == nil {
+			response.NotFound(c, "Device not found")
+			return
+		}
+		// Stub: return HTML
+		c.Header("Content-Type", "text/html")
+		c.String(http.StatusOK, "<h1>Sticker for %s</h1><p>QR Token: %s</p>", *device.AssetTag, *device.QRToken)
 	}
 }

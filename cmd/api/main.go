@@ -51,13 +51,13 @@ func main() {
 	router := gin.Default()
 	router.SetTrustedProxies(nil)
 
-	// 🌐 Global middleware: Request ID for all routes
-	router.Use(RequestIDMiddleware())
+	// Global middleware: Request ID
+	router.Use(middleware.RequestIDMiddleware())
 
 	// Health check (public)
-	router.GET("/", healthCheckHandler(db))
+	router.GET("/health", healthCheckHandler(db))
 
-	// 5. Public routes (no authentication required)
+	// 5. Public routes (no authentication)
 	authGroup := router.Group("/auth")
 	{
 		authGroup.POST("/register", handlers.RegisterHandler(userRepo, accountRepo))
@@ -70,64 +70,82 @@ func main() {
 	protected := router.Group("/api/v1")
 	protected.Use(middleware.AuthMiddleware(cfg, userRepo))
 	{
-		// Users
+		// ---------- Profile (all authenticated) ----------
 		protected.GET("/users/me", handlers.GetProfileHandler(userRepo))
 		protected.PUT("/users/me", handlers.UpdateProfileHandler(userRepo))
-		protected.GET("/users", handlers.ListUsersHandler(userRepo))
-		protected.POST("/users", handlers.CreateUserHandler(userRepo))
+		protected.PATCH("/users/me", handlers.PatchProfileHandler(userRepo, accountRepo))
+		protected.GET("/users/me/devices", handlers.GetMyDevicesHandler(deviceRepo))
 
-		// Gates
+		// ---------- User Management (admin only) ----------
+		protected.GET("/users", middleware.RequireRole("admin"), handlers.ListUsersHandler(userRepo))
+		protected.POST("/users", middleware.RequireRole("admin"), handlers.CreateUserHandler(userRepo, accountRepo))
+		protected.GET("/users/:id", middleware.RequireRole("admin"), handlers.GetUserHandler(userRepo))
+		protected.PUT("/users/:id", middleware.RequireRole("admin"), handlers.UpdateUserHandler(userRepo))
+		protected.PATCH("/users/:id", middleware.RequireRole("admin"), handlers.PatchUserHandler(userRepo))
+		protected.POST("/users/:id/promote", middleware.RequireRole("admin"), handlers.PromoteUserHandler(userRepo, auditLogRepo))
+		protected.POST("/users/:id/deactivate", middleware.RequireRole("admin"), handlers.DeactivateUserHandler(userRepo, auditLogRepo))
+
+		// ---------- Gates ----------
 		protected.GET("/gates", handlers.ListGatesHandler(gateRepo))
-		protected.POST("/gates", handlers.CreateGateHandler(gateRepo))
+		protected.POST("/gates", middleware.RequireRole("admin"), handlers.CreateGateHandler(gateRepo))
 		protected.GET("/gates/:id", handlers.GetGateHandler(gateRepo))
-		protected.PUT("/gates/:id", handlers.UpdateGateHandler(gateRepo))
-		protected.DELETE("/gates/:id", handlers.DeleteGateHandler(gateRepo))
+		protected.PUT("/gates/:id", middleware.RequireRole("admin"), handlers.UpdateGateHandler(gateRepo))
+		protected.PATCH("/gates/:id", middleware.RequireRole("admin"), handlers.PatchGateHandler(gateRepo))
+		protected.DELETE("/gates/:id", middleware.RequireRole("admin"), handlers.DeleteGateHandler(gateRepo))
 
-		// Devices
+		// ---------- Devices ----------
 		protected.GET("/devices", handlers.ListDevicesHandler(deviceRepo))
+		protected.GET("/devices/pending", middleware.RequireRole("admin", "security_manager"), handlers.ListPendingDevicesHandler(deviceRepo))
 		protected.POST("/devices", handlers.RegisterDeviceHandler(deviceRepo))
 		protected.GET("/devices/:id", handlers.GetDeviceHandler(deviceRepo))
-		protected.PUT("/devices/:id", handlers.UpdateDeviceHandler(deviceRepo))
-		protected.POST("/devices/:id/approve", handlers.ApproveDeviceHandler(deviceRepo, auditLogRepo))
-		protected.POST("/devices/:id/reject", handlers.RejectDeviceHandler(deviceRepo, auditLogRepo))
+		protected.PUT("/devices/:id", middleware.RequireRole("admin"), handlers.UpdateDeviceHandler(deviceRepo))
+		protected.PATCH("/devices/:id", handlers.PatchDeviceHandler(deviceRepo))
+		protected.POST("/devices/:id/approve", middleware.RequireRole("admin", "security_manager"), handlers.ApproveDeviceHandler(deviceRepo, auditLogRepo))
+		protected.POST("/devices/:id/reject", middleware.RequireRole("admin", "security_manager"), handlers.RejectDeviceHandler(deviceRepo, auditLogRepo))
+		protected.GET("/devices/:id/sticker", middleware.RequireRole("admin"), handlers.GenerateStickerHandler(deviceRepo))
 
-		// Visitors
-		protected.GET("/visitors", handlers.ListVisitorsHandler(visitorRepo))
-		protected.POST("/visitors", handlers.CreateVisitorHandler(visitorRepo))
-		protected.GET("/visitors/:id", handlers.GetVisitorHandler(visitorRepo))
-		protected.PUT("/visitors/:id", handlers.UpdateVisitorHandler(visitorRepo))
-		protected.POST("/visitors/:id/blacklist", handlers.BlacklistVisitorHandler(visitorRepo, auditLogRepo))
+		// ---------- Visitors (guards and admins only) ----------
+		visitorGroup := protected.Group("/visitors")
+		visitorGroup.Use(middleware.RequireRole("guard", "admin"))
+		{
+			visitorGroup.GET("", handlers.ListVisitorsHandler(visitorRepo))
+			visitorGroup.POST("", handlers.CreateVisitorHandler(visitorRepo))
+			visitorGroup.GET("/:id", handlers.GetVisitorHandler(visitorRepo))
+			visitorGroup.PUT("/:id", handlers.UpdateVisitorHandler(visitorRepo))
+			visitorGroup.PATCH("/:id", handlers.PatchVisitorHandler(visitorRepo))
+			visitorGroup.POST("/:id/blacklist", middleware.RequireRole("admin", "security_manager"), handlers.BlacklistVisitorHandler(visitorRepo, auditLogRepo))
+		}
 
-		// Visits
-		protected.GET("/visits", handlers.ListVisitsHandler(visitRepo))
-		protected.POST("/visits", handlers.CreateVisitHandler(visitRepo, visitorRepo))
-		protected.GET("/visits/:id", handlers.GetVisitHandler(visitRepo))
+		// ---------- Visits (guards and admins only) ----------
+		visitGroup := protected.Group("/visits")
+		visitGroup.Use(middleware.RequireRole("guard", "admin"))
+		{
+			visitGroup.GET("", handlers.ListVisitsHandler(visitRepo))
+			visitGroup.POST("", handlers.CreateVisitHandler(visitRepo, visitorRepo))
+			visitGroup.GET("/:id", handlers.GetVisitHandler(visitRepo))
+			visitGroup.POST("/:id/send-credentials", handlers.SendVisitCredentialsHandler(visitRepo))
+			visitGroup.PATCH("/:id/extend", handlers.ExtendVisitHandler(visitRepo, auditLogRepo))
+		}
 
-		// Scan Events
-		protected.POST("/scan", handlers.ProcessScanHandler(scanEventRepo, deviceRepo, userRepo, visitRepo))
+		// ---------- Scan Events ----------
+		protected.POST("/scan", middleware.RequireRole("guard", "admin"), handlers.ProcessScanHandler(scanEventRepo, deviceRepo, userRepo, visitRepo))
 		protected.GET("/scan-events", handlers.ListScanEventsHandler(scanEventRepo))
+		protected.GET("/scan-events/:id", handlers.GetScanEventHandler(scanEventRepo))
+		protected.GET("/guards/me/scans", middleware.RequireRole("guard", "admin"), handlers.GetGuardDailyScansHandler(scanEventRepo, userRepo))
 
-		// Audit Logs
-		protected.GET("/audit-logs", handlers.ListAuditLogsHandler(auditLogRepo))
+		// ---------- Dashboard (admin only) ----------
+		protected.GET("/dashboard/stats", middleware.RequireRole("admin"), handlers.DashboardStatsHandler(deviceRepo, visitRepo, scanEventRepo))
+		protected.GET("/dashboard/recent-scans", middleware.RequireRole("admin"), handlers.RecentScansHandler(scanEventRepo))
+
+		// ---------- Audit Logs (admin only) ----------
+		protected.GET("/audit-logs", middleware.RequireRole("admin"), handlers.ListAuditLogsHandler(auditLogRepo))
+		protected.GET("/audit-logs/:id", middleware.RequireRole("admin"), handlers.GetAuditLogHandler(auditLogRepo))
 	}
-
-	// 7. Middleware test route (protected)
-	router.GET("/protected-test", middleware.AuthMiddleware(cfg, userRepo), protectedTestHandler())
 
 	// 8. Start server
 	log.Printf("Server starting on port %s", cfg.Port)
 	if err := router.Run(":" + cfg.Port); err != nil {
 		log.Fatal("Failed to start server:", err)
-	}
-}
-
-// RequestIDMiddleware generates a unique request ID for every request.
-func RequestIDMiddleware() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		requestID := uuid.New().String()
-		c.Set(middleware.ContextRequestIDKey, requestID)
-		c.Header("X-Request-ID", requestID)
-		c.Next()
 	}
 }
 
@@ -144,18 +162,6 @@ func healthCheckHandler(db *gorm.DB) gin.HandlerFunc {
 		response.Success(c, "Gate Access Control API is running", gin.H{
 			"status":   "success",
 			"database": status,
-		})
-	}
-}
-
-// protectedTestHandler for debugging auth middleware.
-func protectedTestHandler() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		userID, _ := middleware.GetUserID(c)
-		role, _ := middleware.GetUserRole(c)
-		response.Success(c, "Protected test endpoint", gin.H{
-			"user_id": userID,
-			"role":    role,
 		})
 	}
 }

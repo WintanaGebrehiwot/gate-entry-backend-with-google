@@ -94,3 +94,59 @@ func (r *deviceRepo) ListByStatus(ctx context.Context, status string, limit, off
 		Find(&devices).Error
 	return devices, err
 }
+
+func (r *deviceRepo) ListByOwner(ctx context.Context, ownerID uuid.UUID, ownerType string) ([]models.Device, error) {
+	var devices []models.Device
+	err := r.db.WithContext(ctx).
+		Where("owner_id = ? AND owner_type = ?", ownerID, ownerType).
+		Find(&devices).Error
+	return devices, err
+}
+
+func (r *deviceRepo) ListWithCount(ctx context.Context, limit, offset int) ([]models.Device, int64, error) {
+	var devices []models.Device
+	var count int64
+
+	err := r.db.WithContext(ctx).Model(&models.Device{}).Count(&count).Error
+	if err != nil {
+		return nil, 0, err
+	}
+
+	err = r.db.WithContext(ctx).
+		Limit(limit).
+		Offset(offset).
+		Order("created_at DESC").
+		Find(&devices).Error
+
+	return devices, count, err
+}
+
+func (r *deviceRepo) ListByStatusWithCount(ctx context.Context, status string, limit, offset int) ([]models.Device, int64, error) {
+	var devices []models.Device
+	var count int64
+
+	query := r.db.WithContext(ctx).Model(&models.Device{}).Where("status = ?", status)
+	err := query.Count(&count).Error
+	if err != nil {
+		return nil, 0, err
+	}
+
+	err = query.Limit(limit).Offset(offset).Order("created_at DESC").Find(&devices).Error
+	return devices, count, err
+}
+
+func (r *deviceRepo) UpdateFields(ctx context.Context, id uuid.UUID, fields map[string]interface{}) error {
+	return r.db.WithContext(ctx).
+		Model(&models.Device{}).
+		Where("id = ?", id).
+		Updates(fields).Error
+}
+
+func (r *deviceRepo) CountByStatus(ctx context.Context, status string) (int64, error) {
+	var count int64
+	err := r.db.WithContext(ctx).
+		Model(&models.Device{}).
+		Where("status = ?", status).
+		Count(&count).Error
+	return count, err
+}

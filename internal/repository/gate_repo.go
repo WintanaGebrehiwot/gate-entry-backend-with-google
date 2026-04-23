@@ -61,3 +61,21 @@ func (r *gateRepo) List(ctx context.Context, limit, offset int) ([]models.Gate, 
 		Find(&gates).Error
 	return gates, err
 }
+
+func (r *gateRepo) ListWithCount(ctx context.Context, limit, offset int) ([]models.Gate, int64, error) {
+	var gates []models.Gate
+	var count int64
+
+	err := r.db.WithContext(ctx).Model(&models.Gate{}).Count(&count).Error
+	if err != nil {
+		return nil, 0, err
+	}
+
+	err = r.db.WithContext(ctx).
+		Limit(limit).
+		Offset(offset).
+		Order("created_at DESC").
+		Find(&gates).Error
+
+	return gates, count, err
+}

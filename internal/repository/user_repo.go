@@ -97,3 +97,28 @@ func (r *userRepo) ListByGate(ctx context.Context, gateID uuid.UUID, limit, offs
 		Find(&users).Error
 	return users, err
 }
+
+func (r *userRepo) ListWithCount(ctx context.Context, limit, offset int) ([]models.User, int64, error) {
+	var users []models.User
+	var count int64
+
+	err := r.db.WithContext(ctx).Model(&models.User{}).Count(&count).Error
+	if err != nil {
+		return nil, 0, err
+	}
+
+	err = r.db.WithContext(ctx).
+		Limit(limit).
+		Offset(offset).
+		Order("created_at DESC").
+		Find(&users).Error
+
+	return users, count, err
+}
+
+func (r *userRepo) UpdateFields(ctx context.Context, id uuid.UUID, fields map[string]interface{}) error {
+	return r.db.WithContext(ctx).
+		Model(&models.User{}).
+		Where("id = ?", id).
+		Updates(fields).Error
+}

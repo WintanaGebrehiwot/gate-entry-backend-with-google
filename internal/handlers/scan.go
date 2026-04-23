@@ -27,11 +27,7 @@ func ProcessScanHandler(
 	visitRepo repository.VisitRepository,
 ) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		guardIDStr, ok := middleware.GetUserID(c)
-		if !ok {
-			response.Unauthorized(c, "Authentication required")
-			return
-		}
+		guardIDStr, _ := middleware.GetUserID(c)
 		guardID, _ := uuid.Parse(guardIDStr)
 
 		var req ScanRequest
@@ -69,8 +65,7 @@ func ProcessScanHandler(
 				allowed = true
 			}
 		case "visitor":
-			visitorID := device.OwnerID
-			visits, err := visitRepo.GetActiveVisits(c.Request.Context(), visitorID)
+			visits, err := visitRepo.GetActiveVisits(c.Request.Context(), device.OwnerID)
 			if err != nil || len(visits) == 0 {
 				failureReason = "No active visit found"
 			} else {
@@ -110,15 +105,29 @@ func recordScan(scanRepo repository.ScanEventRepository, deviceID, userID *uuid.
 func ListScanEventsHandler(scanRepo repository.ScanEventRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		pagination := helpers.GetPagination(c)
+		gateIDStr := c.Query("gate_id")
+		guardIDStr := c.Query("guard_id")
+		successStr := c.Query("success")
 
-		events, err := scanRepo.ListByTimeRange(c.Request.Context(), time.Now().Add(-24*time.Hour), time.Now(), pagination.Limit, (pagination.Page-1)*pagination.Limit)
+		var events []models.ScanEvent
+		var total int64
+		var err error
+
+		filter := repository.ScanEventFilter{
+			GateID:    gateIDStr,
+			GuardID:   guardIDStr,
+			Success:   successStr,
+			Limit:     pagination.Limit,
+			Offset:    (pagination.Page - 1) * pagination.Limit,
+		}
+
+		events, total, err = scanRepo.ListWithFilter(c.Request.Context(), filter)
 		if err != nil {
 			response.InternalError(c, "Failed to fetch scan events")
 			return
 		}
 
-		total := len(events) // placeholder
-		metaMap := helpers.BuildPaginationMeta(pagination, total)
+		metaMap := helpers.BuildPaginationMeta(pagination, int(total))
 		paginationMeta := response.PaginationMeta{
 			Page:       metaMap["page"].(int),
 			Limit:      metaMap["limit"].(int),
@@ -128,6 +137,35 @@ func ListScanEventsHandler(scanRepo repository.ScanEventRepository) gin.HandlerF
 			HasPrev:    metaMap["hasPrev"].(bool),
 		}
 
-		response.PaginatedSuccess(c, "Scan events fetched successfully", events, paginationMeta)
+		response.PaginatedSuccess(c, "Scan events fetched", events, paginationMeta)
+	}
+}
+
+func GetScanEventHandler(scanRepo repository.ScanEventRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, _ := uuid.Parse(c.Param("id"))
+		event, err := scanRepo.GetByID(c.Request.Context(), id)
+		if err != nil || event == nil {
+			response.NotFound(c, "Scan event not found")
+			return
+		}
+		response.Success(c, "Scan event fetched", event)
+	}
+}
+
+func GetGuardDailyScansHandler(scanRepo repository.ScanEventRepository, userRepo repository.UserRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		userIDStr, _ := middleware.GetUserID(c)
+		guardID, _ := uuid.Parse(userIDStr)
+
+		startOfDay := time.Now().Truncate(24 * time.Hour)
+		endOfDay := startOfDay.Add(24 * time.Hour)
+
+		events, err := scanRepo.ListByGuardAndTimeRange(c.Request.Context(), guardID, startOfDay, endOfDay)
+		if err != nil {
+			response.InternalError(c, "Failed to fetch daily scans")
+			return
+		}
+		response.Success(c, "Daily scans fetched", events)
 	}
 }

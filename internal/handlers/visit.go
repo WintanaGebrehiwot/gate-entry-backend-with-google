@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"gate_entry/internal/helpers"
+	"gate_entry/internal/middleware"
 	"gate_entry/internal/models"
 	"gate_entry/internal/repository"
 	"gate_entry/internal/response"
@@ -16,20 +17,19 @@ func ListVisitsHandler(visitRepo repository.VisitRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		pagination := helpers.GetPagination(c)
 		visitorIDStr := c.Query("visitor_id")
+		status := c.Query("status")
 
 		var visits []models.Visit
+		var total int64
 		var err error
 
 		if visitorIDStr != "" {
-			visitorID, err := uuid.Parse(visitorIDStr)
-			if err != nil {
-				response.ValidationError(c, "Invalid visitor_id", "visitor_id")
-				return
-			}
-			visits, err = visitRepo.GetByVisitor(c.Request.Context(), visitorID, pagination.Limit, (pagination.Page-1)*pagination.Limit)
+			visitorID, _ := uuid.Parse(visitorIDStr)
+			visits, total, err = visitRepo.ListByVisitorWithCount(c.Request.Context(), visitorID, pagination.Limit, (pagination.Page-1)*pagination.Limit)
+		} else if status != "" {
+			visits, total, err = visitRepo.ListByStatusWithCount(c.Request.Context(), status, pagination.Limit, (pagination.Page-1)*pagination.Limit)
 		} else {
-			response.ValidationError(c, "visitor_id query parameter required", "visitor_id")
-			return
+			visits, total, err = visitRepo.ListWithCount(c.Request.Context(), pagination.Limit, (pagination.Page-1)*pagination.Limit)
 		}
 
 		if err != nil {
@@ -37,8 +37,7 @@ func ListVisitsHandler(visitRepo repository.VisitRepository) gin.HandlerFunc {
 			return
 		}
 
-		total := len(visits) // placeholder
-		metaMap := helpers.BuildPaginationMeta(pagination, total)
+		metaMap := helpers.BuildPaginationMeta(pagination, int(total))
 		paginationMeta := response.PaginationMeta{
 			Page:       metaMap["page"].(int),
 			Limit:      metaMap["limit"].(int),
@@ -48,7 +47,7 @@ func ListVisitsHandler(visitRepo repository.VisitRepository) gin.HandlerFunc {
 			HasPrev:    metaMap["hasPrev"].(bool),
 		}
 
-		response.PaginatedSuccess(c, "Visits fetched successfully", visits, paginationMeta)
+		response.PaginatedSuccess(c, "Visits fetched", visits, paginationMeta)
 	}
 }
 
@@ -86,27 +85,78 @@ func CreateVisitHandler(visitRepo repository.VisitRepository, visitorRepo reposi
 			response.InternalError(c, "Failed to create visit")
 			return
 		}
-		response.Created(c, "Visit created successfully", visit)
+
+		// TODO: send QR/PIN notification asynchronously
+
+		response.Created(c, "Visit created", visit)
 	}
 }
 
 func GetVisitHandler(visitRepo repository.VisitRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		idStr := c.Param("id")
-		id, err := uuid.Parse(idStr)
-		if err != nil {
-			response.ValidationError(c, "Invalid visit ID", "id")
-			return
-		}
+		id, _ := uuid.Parse(c.Param("id"))
 		visit, err := visitRepo.GetByID(c.Request.Context(), id)
-		if err != nil {
-			response.InternalError(c, "Failed to fetch visit")
-			return
-		}
-		if visit == nil {
+		if err != nil || visit == nil {
 			response.NotFound(c, "Visit not found")
 			return
 		}
-		response.Success(c, "Visit fetched successfully", visit)
+		response.Success(c, "Visit fetched", visit)
+	}
+}
+
+func SendVisitCredentialsHandler(visitRepo repository.VisitRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, _ := uuid.Parse(c.Param("id"))
+		visit, err := visitRepo.GetByID(c.Request.Context(), id)
+		if err != nil || visit == nil {
+			response.NotFound(c, "Visit not found")
+			return
+		}
+		// TODO: actual notification service
+		response.Success(c, "Credentials resent", gin.H{"visit_id": visit.ID})
+	}
+}
+
+func ExtendVisitHandler(visitRepo repository.VisitRepository, auditRepo repository.AuditLogRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, _ := uuid.Parse(c.Param("id"))
+		var req struct {
+			NewValidUntil time.Time `json:"new_valid_until" binding:"required"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			response.ValidationError(c, err.Error(), "new_valid_until")
+			return
+		}
+
+		visit, err := visitRepo.GetByID(c.Request.Context(), id)
+		if err != nil || visit == nil {
+			response.NotFound(c, "Visit not found")
+			return
+		}
+		if visit.Status != "active" {
+			response.ValidationError(c, "Visit is not active", "status")
+			return
+		}
+		if req.NewValidUntil.Before(time.Now()) {
+			response.ValidationError(c, "New expiry must be in future", "new_valid_until")
+			return
+		}
+
+		visit.ValidUntil = req.NewValidUntil
+		if err := visitRepo.Update(c.Request.Context(), visit); err != nil {
+			response.InternalError(c, "Failed to extend visit")
+			return
+		}
+
+		actorID, _ := uuid.Parse(middleware.GetUserID(c))
+		auditRepo.Create(c.Request.Context(), &models.AuditLog{
+			ActorID:    &actorID,
+			Action:     "extend_visit",
+			TargetType: "visit",
+			TargetID:   &visit.ID,
+			Details:    models.JSONB{"new_valid_until": req.NewValidUntil},
+		})
+
+		response.Success(c, "Visit extended", visit)
 	}
 }

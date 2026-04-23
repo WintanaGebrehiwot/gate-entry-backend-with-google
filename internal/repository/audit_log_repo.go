@@ -67,3 +67,37 @@ func (r *auditLogRepo) ListByTimeRange(ctx context.Context, start, end time.Time
 		Find(&logs).Error
 	return logs, err
 }
+
+func (r *auditLogRepo) ListWithCount(ctx context.Context, filter AuditLogFilter, limit, offset int) ([]models.AuditLog, int64, error) {
+	var logs []models.AuditLog
+	var count int64
+
+	query := r.db.WithContext(ctx).Model(&models.AuditLog{})
+
+	if filter.ActorID != nil {
+		query = query.Where("actor_id = ?", *filter.ActorID)
+	}
+	if filter.TargetType != "" && filter.TargetID != nil {
+		query = query.Where("target_type = ? AND target_id = ?", filter.TargetType, *filter.TargetID)
+	}
+	if filter.StartTime != nil && filter.EndTime != nil {
+		query = query.Where("created_at BETWEEN ? AND ?", *filter.StartTime, *filter.EndTime)
+	} else if filter.StartTime != nil {
+		query = query.Where("created_at >= ?", *filter.StartTime)
+	} else if filter.EndTime != nil {
+		query = query.Where("created_at <= ?", *filter.EndTime)
+	}
+
+	err := query.Count(&count).Error
+	if err != nil {
+		return nil, 0, err
+	}
+
+	err = query.Preload("Actor").
+		Limit(limit).
+		Offset(offset).
+		Order("created_at DESC").
+		Find(&logs).Error
+
+	return logs, count, err
+}

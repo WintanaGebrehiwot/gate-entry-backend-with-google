@@ -9,47 +9,28 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"golang.org/x/crypto/bcrypt"
 )
 
+// ---------- Profile ----------
 func GetProfileHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		userIDStr, ok := middleware.GetUserID(c)
-		if !ok {
-			response.Unauthorized(c, "Authentication required")
-			return
-		}
-		userID, err := uuid.Parse(userIDStr)
-		if err != nil {
-			response.ValidationError(c, "Invalid user ID", "")
-			return
-		}
+		userIDStr, _ := middleware.GetUserID(c)
+		userID, _ := uuid.Parse(userIDStr)
 
 		user, err := userRepo.GetByID(c.Request.Context(), userID)
-		if err != nil {
-			response.InternalError(c, "Database error")
-			return
-		}
-		if user == nil {
+		if err != nil || user == nil {
 			response.NotFound(c, "User not found")
 			return
 		}
-
-		response.Success(c, "Profile fetched successfully", userToResponse(user))
+		response.Success(c, "Profile fetched", userToResponse(user))
 	}
 }
 
 func UpdateProfileHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		userIDStr, ok := middleware.GetUserID(c)
-		if !ok {
-			response.Unauthorized(c, "Authentication required")
-			return
-		}
-		userID, err := uuid.Parse(userIDStr)
-		if err != nil {
-			response.ValidationError(c, "Invalid user ID", "")
-			return
-		}
+		userIDStr, _ := middleware.GetUserID(c)
+		userID, _ := uuid.Parse(userIDStr)
 
 		user, err := userRepo.GetByID(c.Request.Context(), userID)
 		if err != nil || user == nil {
@@ -57,47 +38,84 @@ func UpdateProfileHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 			return
 		}
 
-		var updates map[string]interface{}
+		var updates models.User
 		if err := c.ShouldBindJSON(&updates); err != nil {
 			response.ValidationError(c, err.Error(), "")
 			return
 		}
 
-		if val, ok := updates["full_name"]; ok {
-			if s, ok := val.(string); ok {
-				user.FullName = s
-			}
-		}
-		if val, ok := updates["phone_number"]; ok {
-			if s, ok := val.(string); ok {
-				user.PhoneNumber = s
-			}
-		}
-		if val, ok := updates["profile_photo_url"]; ok {
-			if s, ok := val.(string); ok {
-				user.ProfilePhotoURL = s
-			}
-		}
+		user.FullName = updates.FullName
+		user.PhoneNumber = updates.PhoneNumber
+		user.ProfilePhotoURL = updates.ProfilePhotoURL
 
 		if err := userRepo.Update(c.Request.Context(), user); err != nil {
 			response.InternalError(c, "Failed to update profile")
 			return
 		}
-
-		response.Success(c, "Profile updated successfully", userToResponse(user))
+		response.Success(c, "Profile updated", userToResponse(user))
 	}
 }
 
-func ListUsersHandler(userRepo repository.UserRepository) gin.HandlerFunc {
+func PatchProfileHandler(userRepo repository.UserRepository, accountRepo repository.AccountRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		role, _ := middleware.GetUserRole(c)
-		if role != "admin" {
-			response.Forbidden(c, "Admin access required")
+		userIDStr, _ := middleware.GetUserID(c)
+		userID, _ := uuid.Parse(userIDStr)
+
+		var req map[string]interface{}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			response.ValidationError(c, err.Error(), "")
 			return
 		}
 
+		// Handle password change
+		if newPass, ok := req["password"].(string); ok && newPass != "" {
+			account, err := accountRepo.GetByUserAndProvider(c.Request.Context(), userID, "email")
+			if err != nil || account == nil {
+				response.NotFound(c, "Account not found")
+				return
+			}
+			hashed, _ := bcrypt.GenerateFromPassword([]byte(newPass), bcrypt.DefaultCost)
+			hashStr := string(hashed)
+			account.PasswordHash = &hashStr
+			if err := accountRepo.Update(c.Request.Context(), account); err != nil {
+				response.InternalError(c, "Failed to update password")
+				return
+			}
+			delete(req, "password")
+		}
+
+		// Update other fields
+		if len(req) > 0 {
+			if err := userRepo.UpdateFields(c.Request.Context(), userID, req); err != nil {
+				response.InternalError(c, "Failed to update profile")
+				return
+			}
+		}
+
+		updatedUser, _ := userRepo.GetByID(c.Request.Context(), userID)
+		response.Success(c, "Profile updated", userToResponse(updatedUser))
+	}
+}
+
+func GetMyDevicesHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		userIDStr, _ := middleware.GetUserID(c)
+		userID, _ := uuid.Parse(userIDStr)
+
+		devices, err := deviceRepo.ListByOwner(c.Request.Context(), userID, "employee")
+		if err != nil {
+			response.InternalError(c, "Failed to fetch devices")
+			return
+		}
+		response.Success(c, "Devices fetched", devices)
+	}
+}
+
+// ---------- Admin User Management ----------
+func ListUsersHandler(userRepo repository.UserRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
 		pagination := helpers.GetPagination(c)
-		users, err := userRepo.List(c.Request.Context(), pagination.Limit, (pagination.Page-1)*pagination.Limit)
+		users, total, err := userRepo.ListWithCount(c.Request.Context(), pagination.Limit, (pagination.Page-1)*pagination.Limit)
 		if err != nil {
 			response.InternalError(c, "Failed to fetch users")
 			return
@@ -108,8 +126,7 @@ func ListUsersHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 			responseData[i] = userToResponse(&u)
 		}
 
-		total := len(users) // placeholder
-		metaMap := helpers.BuildPaginationMeta(pagination, total)
+		metaMap := helpers.BuildPaginationMeta(pagination, int(total))
 		paginationMeta := response.PaginationMeta{
 			Page:       metaMap["page"].(int),
 			Limit:      metaMap["limit"].(int),
@@ -119,33 +136,191 @@ func ListUsersHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 			HasPrev:    metaMap["hasPrev"].(bool),
 		}
 
-		response.PaginatedSuccess(c, "Users fetched successfully", responseData, paginationMeta)
+		response.PaginatedSuccess(c, "Users fetched", responseData, paginationMeta)
 	}
 }
 
-func CreateUserHandler(userRepo repository.UserRepository) gin.HandlerFunc {
+func CreateUserHandler(userRepo repository.UserRepository, accountRepo repository.AccountRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		role, _ := middleware.GetUserRole(c)
-		if role != "admin" {
-			response.Forbidden(c, "Admin access required")
-			return
+		var req struct {
+			FullName    string `json:"full_name" binding:"required"`
+			Email       string `json:"email" binding:"required,email"`
+			Password    string `json:"password" binding:"required,min=6"`
+			PhoneNumber string `json:"phone_number"`
+			EmployeeID  string `json:"employee_id" binding:"required"`
+			Role        string `json:"role"` // optional, defaults to employee
 		}
-
-		var user models.User
-		if err := c.ShouldBindJSON(&user); err != nil {
+		if err := c.ShouldBindJSON(&req); err != nil {
 			response.ValidationError(c, err.Error(), "")
 			return
 		}
 
-		if user.Role == "" {
-			user.Role = "employee"
+		existing, _ := userRepo.GetByEmail(c.Request.Context(), req.Email)
+		if existing != nil {
+			response.Error(c, 409, "Email already registered", "EMAIL_EXISTS", "Email already registered", "email")
+			return
 		}
-		if err := userRepo.Create(c.Request.Context(), &user); err != nil {
+
+		hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+		hashedStr := string(hashedPassword)
+
+		role := req.Role
+		if role == "" {
+			role = "employee"
+		}
+
+		user := &models.User{
+			FullName:     req.FullName,
+			PhoneNumber:  req.PhoneNumber,
+			ContactEmail: req.Email,
+			Role:         role,
+			EmployeeID:   req.EmployeeID,
+			IsActive:     true,
+		}
+		if err := userRepo.Create(c.Request.Context(), user); err != nil {
 			response.InternalError(c, "Failed to create user")
 			return
 		}
-		response.Created(c, "User created successfully", userToResponse(&user))
+
+		account := &models.Account{
+			UserID:         user.ID,
+			Provider:       "email",
+			ProviderUserID: user.ID.String(),
+			Email:          req.Email,
+			PasswordHash:   &hashedStr,
+		}
+		if err := accountRepo.Create(c.Request.Context(), account); err != nil {
+			response.InternalError(c, "Failed to create account")
+			return
+		}
+
+		response.Created(c, "User created", userToResponse(user))
 	}
+}
+
+func GetUserHandler(userRepo repository.UserRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, _ := uuid.Parse(c.Param("id"))
+		user, err := userRepo.GetByID(c.Request.Context(), id)
+		if err != nil || user == nil {
+			response.NotFound(c, "User not found")
+			return
+		}
+		response.Success(c, "User fetched", userToResponse(user))
+	}
+}
+
+func UpdateUserHandler(userRepo repository.UserRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, _ := uuid.Parse(c.Param("id"))
+		user, err := userRepo.GetByID(c.Request.Context(), id)
+		if err != nil || user == nil {
+			response.NotFound(c, "User not found")
+			return
+		}
+
+		var updates models.User
+		if err := c.ShouldBindJSON(&updates); err != nil {
+			response.ValidationError(c, err.Error(), "")
+			return
+		}
+
+		user.FullName = updates.FullName
+		user.PhoneNumber = updates.PhoneNumber
+		user.Role = updates.Role
+		user.IsActive = updates.IsActive
+
+		if err := userRepo.Update(c.Request.Context(), user); err != nil {
+			response.InternalError(c, "Failed to update user")
+			return
+		}
+		response.Success(c, "User updated", userToResponse(user))
+	}
+}
+
+func PatchUserHandler(userRepo repository.UserRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, _ := uuid.Parse(c.Param("id"))
+		var req map[string]interface{}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			response.ValidationError(c, err.Error(), "")
+			return
+		}
+		if err := userRepo.UpdateFields(c.Request.Context(), id, req); err != nil {
+			response.InternalError(c, "Failed to update user")
+			return
+		}
+		updatedUser, _ := userRepo.GetByID(c.Request.Context(), id)
+		response.Success(c, "User updated", userToResponse(updatedUser))
+	}
+}
+
+func PromoteUserHandler(userRepo repository.UserRepository, auditRepo repository.AuditLogRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		targetID, _ := uuid.Parse(c.Param("id"))
+		var req struct{ Role string `json:"role" binding:"required"` }
+		if err := c.ShouldBindJSON(&req); err != nil {
+			response.ValidationError(c, err.Error(), "role")
+			return
+		}
+
+		user, err := userRepo.GetByID(c.Request.Context(), targetID)
+		if err != nil || user == nil {
+			response.NotFound(c, "User not found")
+			return
+		}
+
+		oldRole := user.Role
+		user.Role = req.Role
+		if err := userRepo.Update(c.Request.Context(), user); err != nil {
+			response.InternalError(c, "Failed to update role")
+			return
+		}
+
+		actorID, _ := uuid.Parse(middleware.GetUserID(c))
+		auditRepo.Create(c.Request.Context(), &models.AuditLog{
+			ActorID:    &actorID,
+			Action:     "change_role",
+			TargetType: "user",
+			TargetID:   &targetID,
+			Details:    models.JSONB{"old_role": oldRole, "new_role": req.Role},
+		})
+
+		response.Success(c, "User role updated", userToResponse(user))
+	}
+}
+
+func DeactivateUserHandler(userRepo repository.UserRepository, auditRepo repository.AuditLogRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		targetID, _ := uuid.Parse(c.Param("id"))
+		user, err := userRepo.GetByID(c.Request.Context(), targetID)
+		if err != nil || user == nil {
+			response.NotFound(c, "User not found")
+			return
+		}
+		user.IsActive = false
+		if err := userRepo.Update(c.Request.Context(), user); err != nil {
+			response.InternalError(c, "Failed to deactivate")
+			return
+		}
+		actorID, _ := uuid.Parse(middleware.GetUserID(c))
+		auditRepo.Create(c.Request.Context(), &models.AuditLog{
+			ActorID:    &actorID,
+			Action:     "deactivate_user",
+			TargetType: "user",
+			TargetID:   &targetID,
+		})
+		response.Success(c, "User deactivated", nil)
+	}
+}
+
+// ---------- Helpers ----------
+type UserResponse struct {
+	ID         uuid.UUID `json:"id"`
+	FullName   string    `json:"full_name"`
+	Email      string    `json:"email"`
+	Role       string    `json:"role"`
+	EmployeeID string    `json:"employee_id"`
 }
 
 func userToResponse(u *models.User) UserResponse {
