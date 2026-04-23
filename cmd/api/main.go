@@ -12,7 +12,6 @@ import (
 	"gate_entry/internal/response"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 

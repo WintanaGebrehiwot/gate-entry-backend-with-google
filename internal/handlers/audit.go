@@ -69,3 +69,30 @@ func ListAuditLogsHandler(auditRepo repository.AuditLogRepository) gin.HandlerFu
 		response.PaginatedSuccess(c, "Audit logs fetched successfully", logs, paginationMeta)
 	}
 } 
+
+func GetAuditLogHandler(auditRepo repository.AuditLogRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		role, _ := middleware.GetUserRole(c)
+		if role != "admin" && role != "security_manager" {
+			response.Forbidden(c, "Admin access required")
+			return
+		}
+
+		idStr := c.Param("id")
+		id, err := uuid.Parse(idStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid audit log ID", "id")
+			return
+		}
+		log, err := auditRepo.GetByID(c.Request.Context(), id)
+		if err != nil {
+			response.InternalError(c, "Failed to fetch audit log")
+			return
+		}
+		if log == nil {
+			response.NotFound(c, "Audit log entry not found")
+			return
+		}
+		response.Success(c, "Audit log fetched", log)
+	}
+}

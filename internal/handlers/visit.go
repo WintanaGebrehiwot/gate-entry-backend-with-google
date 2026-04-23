@@ -24,7 +24,11 @@ func ListVisitsHandler(visitRepo repository.VisitRepository) gin.HandlerFunc {
 		var err error
 
 		if visitorIDStr != "" {
-			visitorID, _ := uuid.Parse(visitorIDStr)
+			visitorID, errParse := uuid.Parse(visitorIDStr)
+			if errParse != nil {
+				response.ValidationError(c, "Invalid visitor_id", "visitor_id")
+				return
+			}
 			visits, total, err = visitRepo.ListByVisitorWithCount(c.Request.Context(), visitorID, pagination.Limit, (pagination.Page-1)*pagination.Limit)
 		} else if status != "" {
 			visits, total, err = visitRepo.ListByStatusWithCount(c.Request.Context(), status, pagination.Limit, (pagination.Page-1)*pagination.Limit)
@@ -94,7 +98,12 @@ func CreateVisitHandler(visitRepo repository.VisitRepository, visitorRepo reposi
 
 func GetVisitHandler(visitRepo repository.VisitRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		id, _ := uuid.Parse(c.Param("id"))
+		idStr := c.Param("id")
+		id, err := uuid.Parse(idStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid visit ID", "id")
+			return
+		}
 		visit, err := visitRepo.GetByID(c.Request.Context(), id)
 		if err != nil || visit == nil {
 			response.NotFound(c, "Visit not found")
@@ -106,7 +115,12 @@ func GetVisitHandler(visitRepo repository.VisitRepository) gin.HandlerFunc {
 
 func SendVisitCredentialsHandler(visitRepo repository.VisitRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		id, _ := uuid.Parse(c.Param("id"))
+		idStr := c.Param("id")
+		id, err := uuid.Parse(idStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid visit ID", "id")
+			return
+		}
 		visit, err := visitRepo.GetByID(c.Request.Context(), id)
 		if err != nil || visit == nil {
 			response.NotFound(c, "Visit not found")
@@ -119,7 +133,12 @@ func SendVisitCredentialsHandler(visitRepo repository.VisitRepository) gin.Handl
 
 func ExtendVisitHandler(visitRepo repository.VisitRepository, auditRepo repository.AuditLogRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		id, _ := uuid.Parse(c.Param("id"))
+		idStr := c.Param("id")
+		id, err := uuid.Parse(idStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid visit ID", "id")
+			return
+		}
 		var req struct {
 			NewValidUntil time.Time `json:"new_valid_until" binding:"required"`
 		}
@@ -148,7 +167,16 @@ func ExtendVisitHandler(visitRepo repository.VisitRepository, auditRepo reposito
 			return
 		}
 
-		actorID, _ := uuid.Parse(middleware.GetUserID(c))
+		actorIDStr, ok := middleware.GetUserID(c)
+		if !ok {
+			response.Unauthorized(c, "Authentication required")
+			return
+		}
+		actorID, err := uuid.Parse(actorIDStr)
+		if err != nil {
+			response.InternalError(c, "Invalid user ID")
+			return
+		}
 		auditRepo.Create(c.Request.Context(), &models.AuditLog{
 			ActorID:    &actorID,
 			Action:     "extend_visit",

@@ -102,7 +102,12 @@ func RegisterDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFu
 
 func GetDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		id, _ := uuid.Parse(c.Param("id"))
+		idStr := c.Param("id")
+		id, err := uuid.Parse(idStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid device ID", "id")
+			return
+		}
 		device, err := deviceRepo.GetByID(c.Request.Context(), id)
 		if err != nil || device == nil {
 			response.NotFound(c, "Device not found")
@@ -114,7 +119,12 @@ func GetDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
 
 func UpdateDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		id, _ := uuid.Parse(c.Param("id"))
+		idStr := c.Param("id")
+		id, err := uuid.Parse(idStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid device ID", "id")
+			return
+		}
 		device, err := deviceRepo.GetByID(c.Request.Context(), id)
 		if err != nil || device == nil {
 			response.NotFound(c, "Device not found")
@@ -150,7 +160,12 @@ func UpdateDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc
 
 func PatchDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		id, _ := uuid.Parse(c.Param("id"))
+		idStr := c.Param("id")
+		id, err := uuid.Parse(idStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid device ID", "id")
+			return
+		}
 		var updates map[string]interface{}
 		if err := c.ShouldBindJSON(&updates); err != nil {
 			response.ValidationError(c, err.Error(), "")
@@ -167,7 +182,12 @@ func PatchDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc 
 
 func ApproveDeviceHandler(deviceRepo repository.DeviceRepository, auditRepo repository.AuditLogRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		id, _ := uuid.Parse(c.Param("id"))
+		idStr := c.Param("id")
+		id, err := uuid.Parse(idStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid device ID", "id")
+			return
+		}
 		device, err := deviceRepo.GetByID(c.Request.Context(), id)
 		if err != nil || device == nil {
 			response.NotFound(c, "Device not found")
@@ -178,7 +198,12 @@ func ApproveDeviceHandler(deviceRepo repository.DeviceRepository, auditRepo repo
 			return
 		}
 
-		approverID, _ := uuid.Parse(middleware.GetUserID(c))
+		approverIDStr, _ := middleware.GetUserID(c)
+		approverID, err := uuid.Parse(approverIDStr)
+		if err != nil {
+			response.InternalError(c, "Invalid approver ID")
+			return
+		}
 		now := time.Now()
 		device.Status = "approved"
 		device.ApprovedBy = &approverID
@@ -202,7 +227,12 @@ func ApproveDeviceHandler(deviceRepo repository.DeviceRepository, auditRepo repo
 
 func RejectDeviceHandler(deviceRepo repository.DeviceRepository, auditRepo repository.AuditLogRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		id, _ := uuid.Parse(c.Param("id"))
+		idStr := c.Param("id")
+		id, err := uuid.Parse(idStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid device ID", "id")
+			return
+		}
 		device, err := deviceRepo.GetByID(c.Request.Context(), id)
 		if err != nil || device == nil {
 			response.NotFound(c, "Device not found")
@@ -219,7 +249,12 @@ func RejectDeviceHandler(deviceRepo repository.DeviceRepository, auditRepo repos
 			return
 		}
 
-		approverID, _ := uuid.Parse(middleware.GetUserID(c))
+		approverIDStr, _ := middleware.GetUserID(c)
+		approverID, err := uuid.Parse(approverIDStr)
+		if err != nil {
+			response.InternalError(c, "Invalid approver ID")
+			return
+		}
 		now := time.Now()
 		device.Status = "rejected"
 		device.ApprovedBy = &approverID
@@ -245,7 +280,12 @@ func RejectDeviceHandler(deviceRepo repository.DeviceRepository, auditRepo repos
 
 func GenerateStickerHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		id, _ := uuid.Parse(c.Param("id"))
+		idStr := c.Param("id")
+		id, err := uuid.Parse(idStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid device ID", "id")
+			return
+		}
 		device, err := deviceRepo.GetByID(c.Request.Context(), id)
 		if err != nil || device == nil {
 			response.NotFound(c, "Device not found")

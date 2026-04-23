@@ -15,8 +15,16 @@ import (
 // ---------- Profile ----------
 func GetProfileHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		userIDStr, _ := middleware.GetUserID(c)
-		userID, _ := uuid.Parse(userIDStr)
+		userIDStr, ok := middleware.GetUserID(c)
+		if !ok {
+			response.Unauthorized(c, "Authentication required")
+			return
+		}
+		userID, err := uuid.Parse(userIDStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid user ID", "")
+			return
+		}
 
 		user, err := userRepo.GetByID(c.Request.Context(), userID)
 		if err != nil || user == nil {
@@ -29,8 +37,16 @@ func GetProfileHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 
 func UpdateProfileHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		userIDStr, _ := middleware.GetUserID(c)
-		userID, _ := uuid.Parse(userIDStr)
+		userIDStr, ok := middleware.GetUserID(c)
+		if !ok {
+			response.Unauthorized(c, "Authentication required")
+			return
+		}
+		userID, err := uuid.Parse(userIDStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid user ID", "")
+			return
+		}
 
 		user, err := userRepo.GetByID(c.Request.Context(), userID)
 		if err != nil || user == nil {
@@ -58,8 +74,16 @@ func UpdateProfileHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 
 func PatchProfileHandler(userRepo repository.UserRepository, accountRepo repository.AccountRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		userIDStr, _ := middleware.GetUserID(c)
-		userID, _ := uuid.Parse(userIDStr)
+		userIDStr, ok := middleware.GetUserID(c)
+		if !ok {
+			response.Unauthorized(c, "Authentication required")
+			return
+		}
+		userID, err := uuid.Parse(userIDStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid user ID", "")
+			return
+		}
 
 		var req map[string]interface{}
 		if err := c.ShouldBindJSON(&req); err != nil {
@@ -99,10 +123,18 @@ func PatchProfileHandler(userRepo repository.UserRepository, accountRepo reposit
 
 func GetMyDevicesHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		userIDStr, _ := middleware.GetUserID(c)
-		userID, _ := uuid.Parse(userIDStr)
+		userIDStr, ok := middleware.GetUserID(c)
+		if !ok {
+			response.Unauthorized(c, "Authentication required")
+			return
+		}
+		userID, err := uuid.Parse(userIDStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid user ID", "")
+			return
+		}
 
-		devices, err := deviceRepo.ListByOwner(c.Request.Context(), userID, "employee")
+		devices, err := deviceRepo.GetByOwner(c.Request.Context(), userID, "employee")
 		if err != nil {
 			response.InternalError(c, "Failed to fetch devices")
 			return
@@ -148,7 +180,7 @@ func CreateUserHandler(userRepo repository.UserRepository, accountRepo repositor
 			Password    string `json:"password" binding:"required,min=6"`
 			PhoneNumber string `json:"phone_number"`
 			EmployeeID  string `json:"employee_id" binding:"required"`
-			Role        string `json:"role"` // optional, defaults to employee
+			Role        string `json:"role"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			response.ValidationError(c, err.Error(), "")
@@ -200,7 +232,12 @@ func CreateUserHandler(userRepo repository.UserRepository, accountRepo repositor
 
 func GetUserHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		id, _ := uuid.Parse(c.Param("id"))
+		idStr := c.Param("id")
+		id, err := uuid.Parse(idStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid user ID", "id")
+			return
+		}
 		user, err := userRepo.GetByID(c.Request.Context(), id)
 		if err != nil || user == nil {
 			response.NotFound(c, "User not found")
@@ -212,7 +249,12 @@ func GetUserHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 
 func UpdateUserHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		id, _ := uuid.Parse(c.Param("id"))
+		idStr := c.Param("id")
+		id, err := uuid.Parse(idStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid user ID", "id")
+			return
+		}
 		user, err := userRepo.GetByID(c.Request.Context(), id)
 		if err != nil || user == nil {
 			response.NotFound(c, "User not found")
@@ -240,7 +282,12 @@ func UpdateUserHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 
 func PatchUserHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		id, _ := uuid.Parse(c.Param("id"))
+		idStr := c.Param("id")
+		id, err := uuid.Parse(idStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid user ID", "id")
+			return
+		}
 		var req map[string]interface{}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			response.ValidationError(c, err.Error(), "")
@@ -257,7 +304,12 @@ func PatchUserHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 
 func PromoteUserHandler(userRepo repository.UserRepository, auditRepo repository.AuditLogRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		targetID, _ := uuid.Parse(c.Param("id"))
+		targetIDStr := c.Param("id")
+		targetID, err := uuid.Parse(targetIDStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid user ID", "id")
+			return
+		}
 		var req struct{ Role string `json:"role" binding:"required"` }
 		if err := c.ShouldBindJSON(&req); err != nil {
 			response.ValidationError(c, err.Error(), "role")
@@ -277,7 +329,8 @@ func PromoteUserHandler(userRepo repository.UserRepository, auditRepo repository
 			return
 		}
 
-		actorID, _ := uuid.Parse(middleware.GetUserID(c))
+		actorIDStr, _ := middleware.GetUserID(c)
+		actorID, _ := uuid.Parse(actorIDStr)
 		auditRepo.Create(c.Request.Context(), &models.AuditLog{
 			ActorID:    &actorID,
 			Action:     "change_role",
@@ -292,7 +345,12 @@ func PromoteUserHandler(userRepo repository.UserRepository, auditRepo repository
 
 func DeactivateUserHandler(userRepo repository.UserRepository, auditRepo repository.AuditLogRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		targetID, _ := uuid.Parse(c.Param("id"))
+		targetIDStr := c.Param("id")
+		targetID, err := uuid.Parse(targetIDStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid user ID", "id")
+			return
+		}
 		user, err := userRepo.GetByID(c.Request.Context(), targetID)
 		if err != nil || user == nil {
 			response.NotFound(c, "User not found")
@@ -303,7 +361,8 @@ func DeactivateUserHandler(userRepo repository.UserRepository, auditRepo reposit
 			response.InternalError(c, "Failed to deactivate")
 			return
 		}
-		actorID, _ := uuid.Parse(middleware.GetUserID(c))
+		actorIDStr, _ := middleware.GetUserID(c)
+		actorID, _ := uuid.Parse(actorIDStr)
 		auditRepo.Create(c.Request.Context(), &models.AuditLog{
 			ActorID:    &actorID,
 			Action:     "deactivate_user",
@@ -315,14 +374,7 @@ func DeactivateUserHandler(userRepo repository.UserRepository, auditRepo reposit
 }
 
 // ---------- Helpers ----------
-type UserResponse struct {
-	ID         uuid.UUID `json:"id"`
-	FullName   string    `json:"full_name"`
-	Email      string    `json:"email"`
-	Role       string    `json:"role"`
-	EmployeeID string    `json:"employee_id"`
-}
-
+// Uses UserResponse from auth.go (imported via package)
 func userToResponse(u *models.User) UserResponse {
 	return UserResponse{
 		ID:         u.ID,

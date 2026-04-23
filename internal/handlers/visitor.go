@@ -21,9 +21,9 @@ func ListVisitorsHandler(visitorRepo repository.VisitorRepository) gin.HandlerFu
 		var err error
 
 		if blacklisted == "true" {
-			// Note: You may want to add ListBlacklistedWithCount to repository
+			// Note: you may want to add ListBlacklistedWithCount to VisitorRepository
 			visitors, err = visitorRepo.ListBlacklisted(c.Request.Context(), pagination.Limit, (pagination.Page-1)*pagination.Limit)
-			total = int64(len(visitors)) // fallback until proper count is implemented
+			total = int64(len(visitors)) // fallback
 		} else {
 			visitors, total, err = visitorRepo.ListWithCount(c.Request.Context(), pagination.Limit, (pagination.Page-1)*pagination.Limit)
 		}
@@ -43,7 +43,7 @@ func ListVisitorsHandler(visitorRepo repository.VisitorRepository) gin.HandlerFu
 			HasPrev:    metaMap["hasPrev"].(bool),
 		}
 
-		response.PaginatedSuccess(c, "Visitors fetched successfully", visitors, paginationMeta)
+		response.PaginatedSuccess(c, "Visitors fetched", visitors, paginationMeta)
 	}
 }
 
@@ -58,7 +58,7 @@ func CreateVisitorHandler(visitorRepo repository.VisitorRepository) gin.HandlerF
 			response.InternalError(c, "Failed to create visitor")
 			return
 		}
-		response.Created(c, "Visitor created successfully", visitor)
+		response.Created(c, "Visitor created", visitor)
 	}
 }
 
@@ -79,7 +79,7 @@ func GetVisitorHandler(visitorRepo repository.VisitorRepository) gin.HandlerFunc
 			response.NotFound(c, "Visitor not found")
 			return
 		}
-		response.Success(c, "Visitor fetched successfully", visitor)
+		response.Success(c, "Visitor fetched", visitor)
 	}
 }
 
@@ -111,7 +111,7 @@ func UpdateVisitorHandler(visitorRepo repository.VisitorRepository) gin.HandlerF
 			response.InternalError(c, "Failed to update visitor")
 			return
 		}
-		response.Success(c, "Visitor updated successfully", visitor)
+		response.Success(c, "Visitor updated", visitor)
 	}
 }
 
@@ -136,7 +136,7 @@ func PatchVisitorHandler(visitorRepo repository.VisitorRepository) gin.HandlerFu
 			return
 		}
 
-		// Prevent modifying blacklist status via PATCH (use dedicated endpoint)
+		// Prevent modifying blacklist status via PATCH
 		delete(updates, "is_blacklisted")
 		delete(updates, "blacklist_reason")
 
@@ -146,19 +146,12 @@ func PatchVisitorHandler(visitorRepo repository.VisitorRepository) gin.HandlerFu
 		}
 
 		updatedVisitor, _ := visitorRepo.GetByID(c.Request.Context(), id)
-		response.Success(c, "Visitor updated successfully", updatedVisitor)
+		response.Success(c, "Visitor updated", updatedVisitor)
 	}
 }
 
 func BlacklistVisitorHandler(visitorRepo repository.VisitorRepository, auditRepo repository.AuditLogRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// Note: Middleware already ensures only admin/security_manager can reach this.
-		// The internal check can remain as defense in depth or be removed.
-		role, _ := middleware.GetUserRole(c)
-		if role != "admin" && role != "security_manager" {
-			response.Forbidden(c, "Insufficient permissions")
-			return
-		}
 		idStr := c.Param("id")
 		id, err := uuid.Parse(idStr)
 		if err != nil {
@@ -196,6 +189,6 @@ func BlacklistVisitorHandler(visitorRepo repository.VisitorRepository, auditRepo
 			Details:    models.JSONB{"reason": req.Reason},
 		})
 
-		response.Success(c, "Visitor blacklisted successfully", visitor)
+		response.Success(c, "Visitor blacklisted", visitor)
 	}
 }

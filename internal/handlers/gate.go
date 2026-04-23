@@ -138,3 +138,47 @@ func DeleteGateHandler(gateRepo repository.GateRepository) gin.HandlerFunc {
 		response.NoContent(c)
 	}
 }
+
+func PatchGateHandler(gateRepo repository.GateRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		role, _ := middleware.GetUserRole(c)
+		if role != "admin" {
+			response.Forbidden(c, "Admin access required")
+			return
+		}
+		idStr := c.Param("id")
+		id, err := uuid.Parse(idStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid gate ID", "id")
+			return
+		}
+		gate, err := gateRepo.GetByID(c.Request.Context(), id)
+		if err != nil || gate == nil {
+			response.NotFound(c, "Gate not found")
+			return
+		}
+
+		var updates map[string]interface{}
+		if err := c.ShouldBindJSON(&updates); err != nil {
+			response.ValidationError(c, err.Error(), "")
+			return
+		}
+
+		// Apply allowed fields
+		if name, ok := updates["gate_name"].(string); ok {
+			gate.GateName = name
+		}
+		if location, ok := updates["location"].(string); ok {
+			gate.Location = location
+		}
+		if desc, ok := updates["description"].(string); ok {
+			gate.Description = desc
+		}
+
+		if err := gateRepo.Update(c.Request.Context(), gate); err != nil {
+			response.InternalError(c, "Failed to update gate")
+			return
+		}
+		response.Success(c, "Gate updated", gate)
+	}
+}
