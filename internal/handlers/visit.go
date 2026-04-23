@@ -13,6 +13,20 @@ import (
 	"github.com/google/uuid"
 )
 
+// ListVisitsHandler godoc
+// @Summary      List visits (guard/admin only)
+// @Description  Returns a paginated list of visits, optionally filtered by visitor ID or status
+// @Tags         visits
+// @Produce      json
+// @Param        page        query     int     false  "Page number"           default(1)
+// @Param        limit       query     int     false  "Items per page"        default(20)
+// @Param        visitor_id  query     string  false  "Filter by visitor ID"
+// @Param        status      query     string  false  "Filter by status"
+// @Success      200         {object}  response.ApiResponse{data=[]models.Visit}
+// @Failure      400         {object}  response.ApiResponse
+// @Failure      500         {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/visits [get]
 func ListVisitsHandler(visitRepo repository.VisitRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		pagination := helpers.GetPagination(c)
@@ -55,6 +69,19 @@ func ListVisitsHandler(visitRepo repository.VisitRepository) gin.HandlerFunc {
 	}
 }
 
+// CreateVisitHandler godoc
+// @Summary      Create a new visit (guard/admin only)
+// @Description  Registers a visit for a visitor, validates blacklist status, and sets active status
+// @Tags         visits
+// @Accept       json
+// @Produce      json
+// @Param        request  body      models.Visit  true  "Visit details"
+// @Success      201      {object}  response.ApiResponse{data=models.Visit}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      403      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/visits [post]
 func CreateVisitHandler(visitRepo repository.VisitRepository, visitorRepo repository.VisitorRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var visit models.Visit
@@ -96,6 +123,16 @@ func CreateVisitHandler(visitRepo repository.VisitRepository, visitorRepo reposi
 	}
 }
 
+// GetVisitHandler godoc
+// @Summary      Get visit by ID (guard/admin only)
+// @Tags         visits
+// @Produce      json
+// @Param        id   path      string  true  "Visit ID"
+// @Success      200  {object}  response.ApiResponse{data=models.Visit}
+// @Failure      400  {object}  response.ApiResponse
+// @Failure      404  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/visits/{id} [get]
 func GetVisitHandler(visitRepo repository.VisitRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		idStr := c.Param("id")
@@ -113,6 +150,17 @@ func GetVisitHandler(visitRepo repository.VisitRepository) gin.HandlerFunc {
 	}
 }
 
+// SendVisitCredentialsHandler godoc
+// @Summary      Resend QR/PIN credentials (guard/admin only)
+// @Description  Triggers a resend of the access credentials (QR token or PIN) to the visitor
+// @Tags         visits
+// @Produce      json
+// @Param        id   path      string  true  "Visit ID"
+// @Success      200  {object}  response.ApiResponse
+// @Failure      400  {object}  response.ApiResponse
+// @Failure      404  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/visits/{id}/send-credentials [post]
 func SendVisitCredentialsHandler(visitRepo repository.VisitRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		idStr := c.Param("id")
@@ -131,6 +179,19 @@ func SendVisitCredentialsHandler(visitRepo repository.VisitRepository) gin.Handl
 	}
 }
 
+// ExtendVisitHandler godoc
+// @Summary      Extend visit validity (guard/admin only)
+// @Description  Updates the valid_until date of an active visit and logs the action
+// @Tags         visits
+// @Accept       json
+// @Produce      json
+// @Param        id       path      string  true  "Visit ID"
+// @Param        request  body      object{new_valid_until=string}  true  "New expiry date (RFC3339 format)"
+// @Success      200      {object}  response.ApiResponse{data=models.Visit}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      404      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/visits/{id}/extend [patch]
 func ExtendVisitHandler(visitRepo repository.VisitRepository, auditRepo repository.AuditLogRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		idStr := c.Param("id")

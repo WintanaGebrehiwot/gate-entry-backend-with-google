@@ -13,6 +13,21 @@ import (
 	"github.com/google/uuid"
 )
 
+// ListAuditLogsHandler godoc
+// @Summary      List audit logs
+// @Description  Returns paginated audit log entries, filterable by actor, target, or date range (defaults to last 7 days)
+// @Tags         audit
+// @Produce      json
+// @Param        page         query     int     false  "Page number"              default(1)
+// @Param        limit        query     int     false  "Items per page"           default(20)
+// @Param        actor_id     query     string  false  "Filter by actor ID"
+// @Param        target_type  query     string  false  "Filter by target type"
+// @Param        target_id    query     string  false  "Filter by target ID"
+// @Success      200          {object}  response.ApiResponse{data=[]models.AuditLog}
+// @Failure      403          {object}  response.ApiResponse
+// @Failure      500          {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/audit-logs [get]
 func ListAuditLogsHandler(auditRepo repository.AuditLogRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		role, _ := middleware.GetUserRole(c)
@@ -68,8 +83,21 @@ func ListAuditLogsHandler(auditRepo repository.AuditLogRepository) gin.HandlerFu
 
 		response.PaginatedSuccess(c, "Audit logs fetched successfully", logs, paginationMeta)
 	}
-} 
+}
 
+// GetAuditLogHandler godoc
+// @Summary      Get audit log by ID
+// @Description  Returns a single audit log entry
+// @Tags         audit
+// @Produce      json
+// @Param        id   path      string  true  "Audit Log ID"
+// @Success      200  {object}  response.ApiResponse{data=models.AuditLog}
+// @Failure      400  {object}  response.ApiResponse
+// @Failure      403  {object}  response.ApiResponse
+// @Failure      404  {object}  response.ApiResponse
+// @Failure      500  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/audit-logs/{id} [get]
 func GetAuditLogHandler(auditRepo repository.AuditLogRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		role, _ := middleware.GetUserRole(c)

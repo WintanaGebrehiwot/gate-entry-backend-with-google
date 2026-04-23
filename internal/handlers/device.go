@@ -14,6 +14,18 @@ import (
 	"github.com/google/uuid"
 )
 
+// ListDevicesHandler godoc
+// @Summary      List devices
+// @Description  Returns a paginated list of devices, optionally filtered by status
+// @Tags         devices
+// @Produce      json
+// @Param        page     query     int     false  "Page number"            default(1)
+// @Param        limit    query     int     false  "Items per page"         default(20)
+// @Param        status   query     string  false  "Filter by device status"
+// @Success      200      {object}  response.ApiResponse{data=[]models.Device}
+// @Failure      500      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/devices [get]
 func ListDevicesHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		pagination := helpers.GetPagination(c)
@@ -47,6 +59,17 @@ func ListDevicesHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc 
 	}
 }
 
+// ListPendingDevicesHandler godoc
+// @Summary      List devices pending approval
+// @Description  Returns a paginated list of devices with status "pending_approval"
+// @Tags         devices
+// @Produce      json
+// @Param        page   query     int  false  "Page number"     default(1)
+// @Param        limit  query     int  false  "Items per page"  default(20)
+// @Success      200    {object}  response.ApiResponse{data=[]models.Device}
+// @Failure      500    {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/devices/pending [get]
 func ListPendingDevicesHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		pagination := helpers.GetPagination(c)
@@ -68,6 +91,18 @@ func ListPendingDevicesHandler(deviceRepo repository.DeviceRepository) gin.Handl
 	}
 }
 
+// RegisterDeviceHandler godoc
+// @Summary      Register a new device
+// @Description  Creates a new device record with status "pending_approval". A QR token is auto-generated if not provided.
+// @Tags         devices
+// @Accept       json
+// @Produce      json
+// @Param        request  body      models.Device  true  "Device details"
+// @Success      201      {object}  response.ApiResponse{data=models.Device}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/devices [post]
 func RegisterDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var device models.Device
@@ -100,6 +135,18 @@ func RegisterDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFu
 	}
 }
 
+// GetDeviceHandler godoc
+// @Summary      Get device by ID
+// @Description  Returns a single device record
+// @Tags         devices
+// @Produce      json
+// @Param        id   path      string  true  "Device ID"
+// @Success      200  {object}  response.ApiResponse{data=models.Device}
+// @Failure      400  {object}  response.ApiResponse
+// @Failure      404  {object}  response.ApiResponse
+// @Failure      500  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/devices/{id} [get]
 func GetDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		idStr := c.Param("id")
@@ -117,6 +164,19 @@ func GetDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
 	}
 }
 
+// UpdateDeviceHandler godoc
+// @Summary      Full update of a device (admin only)
+// @Tags         devices
+// @Accept       json
+// @Produce      json
+// @Param        id       path      string         true  "Device ID"
+// @Param        request  body      models.Device  true  "Device fields to update"
+// @Success      200      {object}  response.ApiResponse{data=models.Device}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      404      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/devices/{id} [put]
 func UpdateDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		idStr := c.Param("id")
@@ -158,6 +218,20 @@ func UpdateDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc
 	}
 }
 
+// PatchDeviceHandler godoc
+// @Summary      Partial update of a device
+// @Description  Updates only the provided fields (e.g., photos, asset tag)
+// @Tags         devices
+// @Accept       json
+// @Produce      json
+// @Param        id       path      string  true  "Device ID"
+// @Param        request  body      object  true  "Fields to update (any subset of device fields)"
+// @Success      200      {object}  response.ApiResponse{data=models.Device}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      404      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/devices/{id} [patch]
 func PatchDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		idStr := c.Param("id")
@@ -180,6 +254,18 @@ func PatchDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc 
 	}
 }
 
+// ApproveDeviceHandler godoc
+// @Summary      Approve a pending device
+// @Description  Changes device status to "approved" and logs the action
+// @Tags         devices
+// @Produce      json
+// @Param        id   path      string  true  "Device ID"
+// @Success      200  {object}  response.ApiResponse{data=models.Device}
+// @Failure      400  {object}  response.ApiResponse
+// @Failure      404  {object}  response.ApiResponse
+// @Failure      500  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/devices/{id}/approve [post]
 func ApproveDeviceHandler(deviceRepo repository.DeviceRepository, auditRepo repository.AuditLogRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		idStr := c.Param("id")
@@ -225,6 +311,20 @@ func ApproveDeviceHandler(deviceRepo repository.DeviceRepository, auditRepo repo
 	}
 }
 
+// RejectDeviceHandler godoc
+// @Summary      Reject a pending device
+// @Description  Changes device status to "rejected", records the reason, and logs the action
+// @Tags         devices
+// @Accept       json
+// @Produce      json
+// @Param        id       path      string  true  "Device ID"
+// @Param        request  body      object{rejection_reason=string}  true  "Rejection reason"
+// @Success      200      {object}  response.ApiResponse{data=models.Device}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      404      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/devices/{id}/reject [post]
 func RejectDeviceHandler(deviceRepo repository.DeviceRepository, auditRepo repository.AuditLogRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		idStr := c.Param("id")
@@ -278,6 +378,18 @@ func RejectDeviceHandler(deviceRepo repository.DeviceRepository, auditRepo repos
 	}
 }
 
+// GenerateStickerHandler godoc
+// @Summary      Generate device sticker
+// @Description  Returns an HTML page with device sticker (QR code and asset tag). Stub implementation.
+// @Tags         devices
+// @Produce      html
+// @Param        id   path      string  true  "Device ID"
+// @Success      200  {string}  html    "Sticker HTML"
+// @Failure      400  {object}  response.ApiResponse
+// @Failure      404  {object}  response.ApiResponse
+// @Failure      500  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/devices/{id}/sticker [get]
 func GenerateStickerHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		idStr := c.Param("id")

@@ -7,6 +7,15 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// DashboardStatsHandler godoc
+// @Summary      Get dashboard statistics
+// @Description  Returns counts of pending devices, active visits, and today's scans
+// @Tags         dashboard
+// @Produce      json
+// @Success      200  {object}  response.ApiResponse{data=object{pending_devices=int,active_visits=int,today_scans=int}}
+// @Failure      500  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/dashboard/stats [get]
 func DashboardStatsHandler(deviceRepo repository.DeviceRepository, visitRepo repository.VisitRepository, scanRepo repository.ScanEventRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		pendingDevices, _ := deviceRepo.CountByStatus(c.Request.Context(), "pending_approval")
@@ -21,6 +30,15 @@ func DashboardStatsHandler(deviceRepo repository.DeviceRepository, visitRepo rep
 	}
 }
 
+// RecentScansHandler godoc
+// @Summary      Get recent scan events
+// @Description  Returns the latest 50 scan events
+// @Tags         dashboard
+// @Produce      json
+// @Success      200  {object}  response.ApiResponse{data=[]models.ScanEvent}
+// @Failure      500  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/dashboard/recent-scans [get]
 func RecentScansHandler(scanRepo repository.ScanEventRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		events, err := scanRepo.ListRecent(c.Request.Context(), 50)

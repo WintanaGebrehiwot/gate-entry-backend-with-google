@@ -11,9 +11,31 @@ import (
 	"gate_entry/internal/repository"
 	"gate_entry/internal/response"
 
+	// Swagger
+	_ "gate_entry/docs"
+
+	swaggerFiles "github.com/swaggo/files"
+	ginSwagger "github.com/swaggo/gin-swagger"
+
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
+
+// @title Gate Entry API
+// @version 1.0
+// @description Gate access control backend API
+
+// @contact.name API Support
+// @contact.email support@example.com
+
+// @license.name MIT
+
+// @host localhost:8080
+// @BasePath /
+
+// @securityDefinitions.apikey BearerAuth
+// @in header
+// @name Authorization
 
 func main() {
 	// 1. Load configuration
@@ -49,6 +71,9 @@ func main() {
 	// 4. Setup Gin router
 	router := gin.Default()
 	router.SetTrustedProxies(nil)
+
+	// Swagger UI route
+	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	// Global middleware: Request ID
 	router.Use(middleware.RequestIDMiddleware())
@@ -143,21 +168,30 @@ func main() {
 
 	// 8. Start server
 	log.Printf("Server starting on port %s", cfg.Port)
+
 	if err := router.Run(":" + cfg.Port); err != nil {
 		log.Fatal("Failed to start server:", err)
 	}
 }
 
-// healthCheckHandler returns a consistent health check response.
+// HealthCheck godoc
+// @Summary Health check
+// @Description Returns API and database status
+// @Tags Health
+// @Produce json
+// @Success 200 {object} map[string]interface{}
+// @Router /health [get]
 func healthCheckHandler(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		status := "connected"
+
 		sqlDB, err := db.DB()
 		if err != nil {
 			status = "error"
 		} else if err := sqlDB.Ping(); err != nil {
 			status = "disconnected"
 		}
+
 		response.Success(c, "Gate Access Control API is running", gin.H{
 			"status":   "success",
 			"database": status,

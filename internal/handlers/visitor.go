@@ -11,6 +11,18 @@ import (
 	"github.com/google/uuid"
 )
 
+// ListVisitorsHandler godoc
+// @Summary      List visitors (guard/admin only)
+// @Description  Returns a paginated list of visitors; can filter to only blacklisted visitors
+// @Tags         visitors
+// @Produce      json
+// @Param        page         query     int     false  "Page number"              default(1)
+// @Param        limit        query     int     false  "Items per page"           default(20)
+// @Param        blacklisted  query     bool    false  "Filter blacklisted only"
+// @Success      200          {object}  response.ApiResponse{data=[]models.Visitor}
+// @Failure      500          {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/visitors [get]
 func ListVisitorsHandler(visitorRepo repository.VisitorRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		pagination := helpers.GetPagination(c)
@@ -47,6 +59,17 @@ func ListVisitorsHandler(visitorRepo repository.VisitorRepository) gin.HandlerFu
 	}
 }
 
+// CreateVisitorHandler godoc
+// @Summary      Register a new visitor (guard/admin only)
+// @Tags         visitors
+// @Accept       json
+// @Produce      json
+// @Param        request  body      models.Visitor  true  "Visitor details"
+// @Success      201      {object}  response.ApiResponse{data=models.Visitor}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/visitors [post]
 func CreateVisitorHandler(visitorRepo repository.VisitorRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var visitor models.Visitor
@@ -62,6 +85,16 @@ func CreateVisitorHandler(visitorRepo repository.VisitorRepository) gin.HandlerF
 	}
 }
 
+// GetVisitorHandler godoc
+// @Summary      Get visitor by ID (guard/admin only)
+// @Tags         visitors
+// @Produce      json
+// @Param        id   path      string  true  "Visitor ID"
+// @Success      200  {object}  response.ApiResponse{data=models.Visitor}
+// @Failure      400  {object}  response.ApiResponse
+// @Failure      404  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/visitors/{id} [get]
 func GetVisitorHandler(visitorRepo repository.VisitorRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		idStr := c.Param("id")
@@ -83,6 +116,18 @@ func GetVisitorHandler(visitorRepo repository.VisitorRepository) gin.HandlerFunc
 	}
 }
 
+// UpdateVisitorHandler godoc
+// @Summary      Full update of a visitor (guard/admin only)
+// @Tags         visitors
+// @Accept       json
+// @Produce      json
+// @Param        id       path      string          true  "Visitor ID"
+// @Param        request  body      models.Visitor  true  "Visitor fields to update"
+// @Success      200      {object}  response.ApiResponse{data=models.Visitor}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      404      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/visitors/{id} [put]
 func UpdateVisitorHandler(visitorRepo repository.VisitorRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		idStr := c.Param("id")
@@ -115,7 +160,19 @@ func UpdateVisitorHandler(visitorRepo repository.VisitorRepository) gin.HandlerF
 	}
 }
 
-// PatchVisitorHandler allows partial updates
+// PatchVisitorHandler godoc
+// @Summary      Partial update of a visitor (guard/admin only)
+// @Description  Updates only the provided fields; blacklist status cannot be changed here (use blacklist endpoint)
+// @Tags         visitors
+// @Accept       json
+// @Produce      json
+// @Param        id       path      string  true  "Visitor ID"
+// @Param        request  body      object  true  "Fields to update (e.g., full_name, phone_number, email, company_name, id_card_number)"
+// @Success      200      {object}  response.ApiResponse{data=models.Visitor}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      404      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/visitors/{id} [patch]
 func PatchVisitorHandler(visitorRepo repository.VisitorRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		idStr := c.Param("id")
@@ -150,6 +207,20 @@ func PatchVisitorHandler(visitorRepo repository.VisitorRepository) gin.HandlerFu
 	}
 }
 
+// BlacklistVisitorHandler godoc
+// @Summary      Blacklist a visitor (admin/security_manager only)
+// @Description  Marks a visitor as blacklisted with a reason and logs the action
+// @Tags         visitors
+// @Accept       json
+// @Produce      json
+// @Param        id       path      string  true  "Visitor ID"
+// @Param        request  body      object{reason=string}  true  "Blacklist reason"
+// @Success      200      {object}  response.ApiResponse{data=models.Visitor}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      403      {object}  response.ApiResponse
+// @Failure      404      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/visitors/{id}/blacklist [post]
 func BlacklistVisitorHandler(visitorRepo repository.VisitorRepository, auditRepo repository.AuditLogRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		idStr := c.Param("id")

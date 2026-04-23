@@ -20,6 +20,20 @@ type ScanRequest struct {
 	GateID        string `json:"gate_id" binding:"required,uuid"`
 }
 
+// ProcessScanHandler godoc
+// @Summary      Process a gate scan
+// @Description  Validates the scanned QR token, checks device approval and active visits, then grants or denies access
+// @Tags         scans
+// @Accept       json
+// @Produce      json
+// @Param        request  body      ScanRequest  true  "Scan details"
+// @Success      200      {object}  response.ApiResponse{data=object{allowed=bool,device=models.Device}}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      403      {object}  response.ApiResponse
+// @Failure      404      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/scan [post]
 func ProcessScanHandler(
 	scanRepo repository.ScanEventRepository,
 	deviceRepo repository.DeviceRepository,
@@ -102,6 +116,20 @@ func recordScan(scanRepo repository.ScanEventRepository, deviceID, userID *uuid.
 	_ = scanRepo.Create(context.Background(), event)
 }
 
+// ListScanEventsHandler godoc
+// @Summary      List scan events
+// @Description  Returns a paginated list of scan events, filterable by gate, guard, and success status
+// @Tags         scans
+// @Produce      json
+// @Param        page      query     int     false  "Page number"           default(1)
+// @Param        limit     query     int     false  "Items per page"        default(20)
+// @Param        gate_id   query     string  false  "Filter by gate ID"
+// @Param        guard_id  query     string  false  "Filter by guard ID"
+// @Param        success   query     string  false  "Filter by success (true/false)"
+// @Success      200       {object}  response.ApiResponse{data=[]models.ScanEvent}
+// @Failure      500       {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/scan-events [get]
 func ListScanEventsHandler(scanRepo repository.ScanEventRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		pagination := helpers.GetPagination(c)
@@ -141,6 +169,17 @@ func ListScanEventsHandler(scanRepo repository.ScanEventRepository) gin.HandlerF
 	}
 }
 
+// GetScanEventHandler godoc
+// @Summary      Get scan event by ID
+// @Tags         scans
+// @Produce      json
+// @Param        id   path      string  true  "Scan Event ID"
+// @Success      200  {object}  response.ApiResponse{data=models.ScanEvent}
+// @Failure      400  {object}  response.ApiResponse
+// @Failure      404  {object}  response.ApiResponse
+// @Failure      500  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/scan-events/{id} [get]
 func GetScanEventHandler(scanRepo repository.ScanEventRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id, _ := uuid.Parse(c.Param("id"))
@@ -153,6 +192,15 @@ func GetScanEventHandler(scanRepo repository.ScanEventRepository) gin.HandlerFun
 	}
 }
 
+// GetGuardDailyScansHandler godoc
+// @Summary      Get guard's own daily scans
+// @Description  Returns all scan events made by the authenticated guard today
+// @Tags         scans
+// @Produce      json
+// @Success      200  {object}  response.ApiResponse{data=[]models.ScanEvent}
+// @Failure      500  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/guards/me/scans [get]
 func GetGuardDailyScansHandler(scanRepo repository.ScanEventRepository, userRepo repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userIDStr, _ := middleware.GetUserID(c)

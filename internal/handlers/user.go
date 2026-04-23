@@ -13,6 +13,17 @@ import (
 )
 
 // ---------- Profile ----------
+
+// GetProfileHandler godoc
+// @Summary      Get own profile
+// @Description  Returns the profile of the currently authenticated user
+// @Tags         users
+// @Produce      json
+// @Success      200  {object}  response.ApiResponse{data=UserResponse}
+// @Failure      401  {object}  response.ApiResponse
+// @Failure      404  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/users/me [get]
 func GetProfileHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userIDStr, ok := middleware.GetUserID(c)
@@ -35,6 +46,19 @@ func GetProfileHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	}
 }
 
+// UpdateProfileHandler godoc
+// @Summary      Full update of own profile
+// @Description  Replaces all updatable profile fields for the authenticated user
+// @Tags         users
+// @Accept       json
+// @Produce      json
+// @Param        request  body      models.User  true  "User profile fields"
+// @Success      200      {object}  response.ApiResponse{data=UserResponse}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      401      {object}  response.ApiResponse
+// @Failure      404      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/users/me [put]
 func UpdateProfileHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userIDStr, ok := middleware.GetUserID(c)
@@ -72,6 +96,19 @@ func UpdateProfileHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	}
 }
 
+// PatchProfileHandler godoc
+// @Summary      Partial update of own profile
+// @Description  Updates only the provided fields (including password change) for the authenticated user
+// @Tags         users
+// @Accept       json
+// @Produce      json
+// @Param        request  body      object{password=string,full_name=string,phone_number=string,profile_photo_url=string}  false  "Fields to update"
+// @Success      200      {object}  response.ApiResponse{data=UserResponse}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      401      {object}  response.ApiResponse
+// @Failure      404      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/users/me [patch]
 func PatchProfileHandler(userRepo repository.UserRepository, accountRepo repository.AccountRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userIDStr, ok := middleware.GetUserID(c)
@@ -121,6 +158,14 @@ func PatchProfileHandler(userRepo repository.UserRepository, accountRepo reposit
 	}
 }
 
+// GetMyDevicesHandler godoc
+// @Summary      Get own registered devices
+// @Tags         users
+// @Produce      json
+// @Success      200  {object}  response.ApiResponse{data=[]models.Device}
+// @Failure      401  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/users/me/devices [get]
 func GetMyDevicesHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userIDStr, ok := middleware.GetUserID(c)
@@ -144,6 +189,17 @@ func GetMyDevicesHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc
 }
 
 // ---------- Admin User Management ----------
+
+// ListUsersHandler godoc
+// @Summary      List all users (admin only)
+// @Tags         users
+// @Produce      json
+// @Param        page   query     int  false  "Page number"     default(1)
+// @Param        limit  query     int  false  "Items per page"  default(20)
+// @Success      200    {object}  response.ApiResponse{data=[]UserResponse}
+// @Failure      500    {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/users [get]
 func ListUsersHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		pagination := helpers.GetPagination(c)
@@ -172,6 +228,19 @@ func ListUsersHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	}
 }
 
+// CreateUserHandler godoc
+// @Summary      Create a new user (admin only)
+// @Description  Creates a user with a specified role and an associated email/password account
+// @Tags         users
+// @Accept       json
+// @Produce      json
+// @Param        request  body      object{full_name=string,email=string,password=string,phone_number=string,employee_id=string,role=string}  true  "User details"
+// @Success      201      {object}  response.ApiResponse{data=UserResponse}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      409      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/users [post]
 func CreateUserHandler(userRepo repository.UserRepository, accountRepo repository.AccountRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var req struct {
@@ -230,6 +299,16 @@ func CreateUserHandler(userRepo repository.UserRepository, accountRepo repositor
 	}
 }
 
+// GetUserHandler godoc
+// @Summary      Get user by ID (admin only)
+// @Tags         users
+// @Produce      json
+// @Param        id   path      string  true  "User ID"
+// @Success      200  {object}  response.ApiResponse{data=UserResponse}
+// @Failure      400  {object}  response.ApiResponse
+// @Failure      404  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/users/{id} [get]
 func GetUserHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		idStr := c.Param("id")
@@ -247,6 +326,18 @@ func GetUserHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	}
 }
 
+// UpdateUserHandler godoc
+// @Summary      Full update of a user (admin only)
+// @Tags         users
+// @Accept       json
+// @Produce      json
+// @Param        id       path      string       true  "User ID"
+// @Param        request  body      models.User  true  "User fields"
+// @Success      200      {object}  response.ApiResponse{data=UserResponse}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      404      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/users/{id} [put]
 func UpdateUserHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		idStr := c.Param("id")
@@ -280,6 +371,18 @@ func UpdateUserHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	}
 }
 
+// PatchUserHandler godoc
+// @Summary      Partial update of a user (admin only)
+// @Tags         users
+// @Accept       json
+// @Produce      json
+// @Param        id       path      string  true  "User ID"
+// @Param        request  body      object  true  "Fields to update"
+// @Success      200      {object}  response.ApiResponse{data=UserResponse}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      404      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/users/{id} [patch]
 func PatchUserHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		idStr := c.Param("id")
@@ -302,6 +405,19 @@ func PatchUserHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	}
 }
 
+// PromoteUserHandler godoc
+// @Summary      Change user role (admin only)
+// @Description  Promotes or changes the role of a user (e.g., employee to admin)
+// @Tags         users
+// @Accept       json
+// @Produce      json
+// @Param        id       path      string  true  "User ID"
+// @Param        request  body      object{role=string}  true  "New role"
+// @Success      200      {object}  response.ApiResponse{data=UserResponse}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      404      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/users/{id}/promote [post]
 func PromoteUserHandler(userRepo repository.UserRepository, auditRepo repository.AuditLogRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		targetIDStr := c.Param("id")
@@ -343,6 +459,17 @@ func PromoteUserHandler(userRepo repository.UserRepository, auditRepo repository
 	}
 }
 
+// DeactivateUserHandler godoc
+// @Summary      Deactivate a user (admin only)
+// @Description  Sets the user's active status to false
+// @Tags         users
+// @Produce      json
+// @Param        id   path      string  true  "User ID"
+// @Success      200  {object}  response.ApiResponse
+// @Failure      400  {object}  response.ApiResponse
+// @Failure      404  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/users/{id}/deactivate [post]
 func DeactivateUserHandler(userRepo repository.UserRepository, auditRepo repository.AuditLogRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		targetIDStr := c.Param("id")
@@ -374,7 +501,6 @@ func DeactivateUserHandler(userRepo repository.UserRepository, auditRepo reposit
 }
 
 // ---------- Helpers ----------
-// Uses UserResponse from auth.go (imported via package)
 func userToResponse(u *models.User) UserResponse {
 	return UserResponse{
 		ID:         u.ID,

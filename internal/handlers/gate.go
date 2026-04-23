@@ -11,6 +11,17 @@ import (
 	"github.com/google/uuid"
 )
 
+// ListGatesHandler godoc
+// @Summary      List all gates
+// @Description  Returns a paginated list of gates
+// @Tags         gates
+// @Produce      json
+// @Param        page   query     int  false  "Page number"     default(1)
+// @Param        limit  query     int  false  "Items per page"  default(20)
+// @Success      200    {object}  response.ApiResponse{data=[]models.Gate}
+// @Failure      500    {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/gates [get]
 func ListGatesHandler(gateRepo repository.GateRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		pagination := helpers.GetPagination(c)
@@ -35,6 +46,18 @@ func ListGatesHandler(gateRepo repository.GateRepository) gin.HandlerFunc {
 	}
 }
 
+// CreateGateHandler godoc
+// @Summary      Create a new gate (admin only)
+// @Tags         gates
+// @Accept       json
+// @Produce      json
+// @Param        request  body      models.Gate  true  "Gate details"
+// @Success      201      {object}  response.ApiResponse{data=models.Gate}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      403      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/gates [post]
 func CreateGateHandler(gateRepo repository.GateRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		role, _ := middleware.GetUserRole(c)
@@ -57,6 +80,17 @@ func CreateGateHandler(gateRepo repository.GateRepository) gin.HandlerFunc {
 	}
 }
 
+// GetGateHandler godoc
+// @Summary      Get gate by ID
+// @Tags         gates
+// @Produce      json
+// @Param        id   path      string  true  "Gate ID"
+// @Success      200  {object}  response.ApiResponse{data=models.Gate}
+// @Failure      400  {object}  response.ApiResponse
+// @Failure      404  {object}  response.ApiResponse
+// @Failure      500  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/gates/{id} [get]
 func GetGateHandler(gateRepo repository.GateRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		idStr := c.Param("id")
@@ -78,6 +112,20 @@ func GetGateHandler(gateRepo repository.GateRepository) gin.HandlerFunc {
 	}
 }
 
+// UpdateGateHandler godoc
+// @Summary      Full update of a gate (admin only)
+// @Tags         gates
+// @Accept       json
+// @Produce      json
+// @Param        id       path      string         true  "Gate ID"
+// @Param        request  body      models.Gate    true  "Gate fields"
+// @Success      200      {object}  response.ApiResponse{data=models.Gate}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      403      {object}  response.ApiResponse
+// @Failure      404      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/gates/{id} [put]
 func UpdateGateHandler(gateRepo repository.GateRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		role, _ := middleware.GetUserRole(c)
@@ -118,6 +166,17 @@ func UpdateGateHandler(gateRepo repository.GateRepository) gin.HandlerFunc {
 	}
 }
 
+// DeleteGateHandler godoc
+// @Summary      Delete a gate (admin only)
+// @Tags         gates
+// @Param        id   path      string  true  "Gate ID"
+// @Success      204  "No Content"
+// @Failure      400  {object}  response.ApiResponse
+// @Failure      403  {object}  response.ApiResponse
+// @Failure      404  {object}  response.ApiResponse
+// @Failure      500  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/gates/{id} [delete]
 func DeleteGateHandler(gateRepo repository.GateRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		role, _ := middleware.GetUserRole(c)
@@ -139,6 +198,20 @@ func DeleteGateHandler(gateRepo repository.GateRepository) gin.HandlerFunc {
 	}
 }
 
+// PatchGateHandler godoc
+// @Summary      Partial update of a gate (admin only)
+// @Tags         gates
+// @Accept       json
+// @Produce      json
+// @Param        id       path      string  true  "Gate ID"
+// @Param        request  body      object{gate_name=string,location=string,description=string}  false  "Fields to update"
+// @Success      200      {object}  response.ApiResponse{data=models.Gate}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      403      {object}  response.ApiResponse
+// @Failure      404      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/gates/{id} [patch]
 func PatchGateHandler(gateRepo repository.GateRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		role, _ := middleware.GetUserRole(c)
