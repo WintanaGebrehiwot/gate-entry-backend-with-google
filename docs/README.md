@@ -1,0 +1,375 @@
+# Gate Entry Backend (Docker Setup)
+
+## 📦 Overview
+
+This package contains the backend service for the Gate Entry system, fully containerized using Docker.
+
+It includes:
+
+- Backend API (prebuilt Docker image)
+- PostgreSQL database
+- Database migrations
+
+---
+
+## 🚀 Quick Start (Recommended)
+
+### 1. Prerequisites
+
+Make sure you have installed:
+
+- Docker
+- Docker Compose
+
+### 2. Run the System
+
+From the project root folder, run:
+
+```bash
+./run.sh
+```
+
+> **What this does:**
+> - Stops any running containers (`docker compose down`)
+> - Removes the old backend image
+> - Loads the latest `.tar` Docker image
+> - Starts the database, runs migrations, and launches the API
+
+---
+
+### 🟢 Alternative (Manual Run)
+
+If you prefer to run without the script:
+
+```bash
+docker compose down      # clean up previous state
+docker compose up -d     # start everything fresh
+```
+
+---
+
+## 🗄️ Inspect the Database
+
+To see all tables and their row counts:
+
+```bash
+./db-inspect.sh
+```
+
+This connects to the running `gate_entry_db` container and displays a table of:
+
+- Table names
+- Approximate (or exact) row counts
+
+Useful for verifying that seeds or migrations worked correctly.
+
+---
+
+## 🌐 Services
+
+### Backend API
+
+- **URL:** http://localhost:8080
+
+### PostgreSQL Database
+
+- **Host:** `localhost`
+- **Port:** `4555` (mapped from container’s `5432`)
+- **Database:** `gate_entry_db`
+- **User:** `admin`
+- **Password:** `gate_password_123`
+
+---
+
+## 📁 Project Structure
+
+```
+.
+├── docker-compose.yml
+├── run.sh
+├── db-inspect.sh
+├── migrations/
+├── gate-api-*.tar
+└── README.md
+```
+
+---
+
+## 🔄 How It Works (run.sh)
+
+1. Finds the newest `gate-api-*.tar` file in the current directory.
+2. Stops and removes existing containers (`docker compose down`).
+3. Removes the old backend image (if present).
+4. Loads the new image from the `.tar` file into Docker.
+5. Starts all services via `docker compose up -d`.
+
+---
+
+## ⚙️ Environment Variables (Backend)
+
+The backend uses:
+
+- `DATABASE_URL`
+- `JWT_SECRET`
+- `PORT`
+
+These are already configured in `docker-compose.yml`. You can override them in a `.env` file if needed.
+
+---
+
+## 📌 Notes for Frontend Team
+
+- The backend is treated as a **black box** – you only interact via its API.
+- Make sure the backend is running before starting frontend development.
+- API base URL: `http://localhost:8080`
+
+---
+
+## 🧪 Health Check
+
+Verify everything is running:
+
+```bash
+docker ps
+```
+
+You should see:
+
+- `gate_entry_db` (healthy)
+- `gate_entry_app` (running)
+- `gate_entry_migrate` (exited – this is normal after migrations finish)
+- `gate_entry_seed` (exited – if seeding is part of your setup)
+
+---
+
+## 🛑 Stopping the System
+
+```bash
+docker compose down
+```
+
+To **remove volumes** (reset database completely):
+
+```bash
+docker compose down -v
+```
+
+---
+
+## ❗ Troubleshooting
+
+### Containers not starting
+
+Check logs for a specific container:
+
+```bash
+docker logs <container_name>
+```
+
+### “Port already in use”
+
+Stop the process using port `8080` or `4555`, or change the port mapping in `docker-compose.yml`.
+
+### Database connection errors
+
+Ensure the database container is healthy:
+
+```bash
+docker exec -it gate_entry_db pg_isready -U admin
+```
+
+---
+
+## 📬 Support
+
+If anything doesn’t work, contact the backend team with:
+
+- Error logs
+- Steps to reproduce
+
+---
+
+## ✅ Done
+
+Once running, the frontend can start integrating with:
+
+```
+http://localhost:8080
+```
+
+
+Based on the updated code with role restrictions applied, here's the revised permission matrix.
+
+---
+
+## 1. Admin Users (Role: `admin`)
+
+Admins have full system control.
+
+| Endpoint | Method | Access | Description |
+|----------|--------|--------|-------------|
+| `/auth/*` | POST | Public | Register, login, password reset |
+| `/users/me` | GET, PUT, PATCH | Authenticated | Manage own profile |
+| `/users/me/devices` | GET | Authenticated | View own devices |
+| `/users` | GET, POST | Admin only | List/create users |
+| `/users/:id` | GET, PUT, PATCH | Admin only | Manage any user |
+| `/users/:id/promote` | POST | Admin only | Change user role |
+| `/users/:id/deactivate` | POST | Admin only | Deactivate user |
+| `/gates` | GET, POST | Admin (POST), All (GET) | List/create gates |
+| `/gates/:id` | GET, PUT, PATCH, DELETE | Admin (write), All (GET) | Manage gate |
+| `/devices` | GET, POST | Authenticated | List/register devices |
+| `/devices/pending` | GET | Admin, security_manager | View pending approvals |
+| `/devices/:id` | GET, PUT, PATCH | Admin (PUT), Owner/Admin (GET/PATCH) | Manage device |
+| `/devices/:id/approve` | POST | Admin, security_manager | Approve device |
+| `/devices/:id/reject` | POST | Admin, security_manager | Reject device |
+| `/devices/:id/sticker` | GET | Admin only | Generate sticker |
+| `/visitors` | GET, POST | Guard, Admin | List/register visitors |
+| `/visitors/:id` | GET, PUT, PATCH | Guard, Admin | Manage visitor |
+| `/visitors/:id/blacklist` | POST | Admin, security_manager | Blacklist visitor |
+| `/visits` | GET, POST | Guard, Admin | List/create visits |
+| `/visits/:id` | GET | Guard, Admin | View visit |
+| `/visits/:id/send-credentials` | POST | Guard, Admin | Resend QR/PIN |
+| `/visits/:id/extend` | PATCH | Guard, Admin | Extend visit |
+| `/scan` | POST | Guard, Admin | Process gate scan |
+| `/scan-events` | GET | Authenticated | View scan logs |
+| `/scan-events/:id` | GET | Authenticated | View single scan |
+| `/guards/me/scans` | GET | Guard, Admin | Own daily scans |
+| `/dashboard/stats` | GET | Admin only | System statistics |
+| `/dashboard/recent-scans` | GET | Admin only | Recent scans |
+| `/audit-logs` | GET | Admin only | View audit trail |
+| `/audit-logs/:id` | GET | Admin only | View audit entry |
+
+---
+
+## 2. Employee Users (Role: `employee`)
+
+Employees manage only their own profile and devices.
+
+| Endpoint | Method | Access | Description |
+|----------|--------|--------|-------------|
+| `/auth/register` | POST | Public | Self-registration |
+| `/auth/login` | POST | Public | Login |
+| `/auth/forgot-password` | POST | Public | Request reset |
+| `/auth/reset-password` | POST | Public | Reset password |
+| `/users/me` | GET, PUT, PATCH | Authenticated | Own profile |
+| `/users/me/devices` | GET | Authenticated | Own devices |
+| `/devices` | POST | Authenticated | Register device |
+| `/devices/:id` | GET, PATCH | Owner only | View/update own device |
+| `/gates` | GET | Authenticated | View gates |
+| `/gates/:id` | GET | Authenticated | View gate |
+| `/scan-events` | GET | Authenticated | (Limited view) |
+
+**Employees cannot access visitor or visit endpoints.**
+
+---
+
+## 3. Guard Users (Role: `guard`)
+
+Guards manage visitors, visits, and process scans.
+
+| Endpoint | Method | Access | Description |
+|----------|--------|--------|-------------|
+| `/auth/login` | POST | Public | Login |
+| `/auth/forgot-password` | POST | Public | Request reset |
+| `/auth/reset-password` | POST | Public | Reset password |
+| `/users/me` | GET, PUT, PATCH | Authenticated | Own profile |
+| `/visitors` | GET, POST | Guard, Admin | List/register visitors |
+| `/visitors/:id` | GET, PUT, PATCH | Guard, Admin | Manage visitor |
+| `/visits` | GET, POST | Guard, Admin | List/create visits |
+| `/visits/:id` | GET | Guard, Admin | View visit |
+| `/visits/:id/send-credentials` | POST | Guard, Admin | Resend QR/PIN |
+| `/visits/:id/extend` | PATCH | Guard, Admin | Extend visit |
+| `/scan` | POST | Guard, Admin | Process scan |
+| `/scan-events` | GET | Authenticated | View scan logs |
+| `/scan-events/:id` | GET | Authenticated | View single scan |
+| `/guards/me/scans` | GET | Guard, Admin | Own daily scans |
+| `/devices` | GET | Authenticated | View devices (for verification) |
+| `/gates` | GET | Authenticated | View gates |
+
+**Guards cannot perform admin actions (user management, device approval, blacklisting, dashboard, audit logs).**
+
+---
+
+## 4. System (Backend Automated Actions)
+
+| Action | Trigger | Description |
+|--------|---------|-------------|
+| **Generate QR Token** | Device registration | Creates unique QR token for new device |
+| **Send QR/PIN Notification** | Visit creation or credential resend | (Stubbed) Sends email/SMS with access credentials |
+| **Password Reset Email** | Forgot password request | (Stubbed) Sends email with reset token |
+| **Audit Logging** | Admin actions (approve/reject device, blacklist, promote, extend visit) | Records who did what and when |
+| **Scan Event Recording** | Every `/scan` request | Logs attempt outcome with device, user, guard, gate, timestamp |
+| **Sticker Generation** | `/devices/:id/sticker` | Returns printable sticker HTML/PDF |
+| **JWT Validation** | Every protected request | Validates token and injects user context |
+
+---
+
+## 5. All Authenticated Users (Common Endpoints)
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/health` | GET | Public health check |
+| `/users/me` | GET, PUT, PATCH | Manage own profile |
+| `/users/me/devices` | GET | List own devices |
+| `/gates` | GET | View gates |
+| `/gates/:id` | GET | View single gate |
+| `/devices` | GET | List devices (employees see own only, guards see all for scanning context) |
+| `/devices/:id` | GET | View a device (restricted to owner or admin) |
+| `/scan-events` | GET | View scan history (may be filtered by role) |
+| `/scan-events/:id` | GET | View single scan event |
+
+---
+
+**Key Changes from Previous Version:**
+- Visitor and visit endpoints are now **exclusively accessible to guards and admins**.
+- Employees cannot view or manage visitor/visit data.
+- The route groups in `main.go` enforce these restrictions via `RequireRole` middleware.
+
+# API Documentation (Swagger UI)
+
+The frontend team can access and test all available APIs using the Swagger UI below:
+
+```text
+http://localhost:8080/swagger/index.html#/
+```
+
+---
+
+## Authentication for Protected APIs
+
+Some endpoints require authentication.
+
+To access protected APIs:
+
+1. Use the **Login API** to generate an access token.
+2. Copy the returned access token.
+3. Open Swagger UI and click the **Authorize** button (top-right corner).
+4. Paste the token using the format below:
+
+```text
+Bearer <access_token>
+```
+
+> ⚠️ Important: Include a space between `Bearer` and the token.
+
+5. Click **Authorize**.
+6. You can now test authenticated endpoints.
+
+---
+
+## Example
+
+### Token Returned from Login API
+
+```text
+eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.exampleToken123
+```
+
+### Value to Paste in Swagger Authorize Field
+
+```text
+Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.exampleToken123
+```
+
+
+Happy coding!
