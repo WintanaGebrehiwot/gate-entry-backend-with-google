@@ -371,5 +371,54 @@ eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.exampleToken123
 Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.exampleToken123
 ```
 
+## Default User Password
+
+For development and testing purposes, all user accounts currently use the following default password:
+
+```text id="9z2qtp"
+Hello@123456
+```
+
+> ⚠️ Please use this password when logging in with any existing test or seeded user account.
+
+# Test User Accounts
+
+All test accounts use the same default password:
+
+```text id="o8e2rw"
+Hello@123456
+```
+
+---
+
+## Admin Accounts
+
+| User        | Email               | Password       | Status |
+| ----------- | ------------------- | -------------- | ------ |
+| Alice Admin | `alice@example.com` | `Hello@123456` | Active |
+| Kelly Admin | `kelly@example.com` | `Hello@123456` | Active |
+
+---
+
+## Guard Accounts
+
+| User          | Email                 | Password       | Status |
+| ------------- | --------------------- | -------------- | ------ |
+| Bob Guard     | `bob@example.com`     | `Hello@123456` | Active |
+| Charlie Guard | `charlie@example.com` | `Hello@123456` | Active |
+| George Guard  | `george@example.com`  | `Hello@123456` | Active |
+| Leo Guard     | `leo@example.com`     | `Hello@123456` | Active |
+
+---
+
+## Employee Accounts
+
+| User           | Email               | Password       | Status   |
+| -------------- | ------------------- | -------------- | -------- |
+| Diana Employee | `diana@example.com` | `Hello@123456` | Active   |
+| Evan Employee  | `evan@example.com`  | `Hello@123456` | Active   |
+| Maria Employee | `maria@example.com` | `Hello@123456` | Active   |
+| Jill Inactive  | `jill@example.com`  | `Hello@123456` | Inactive |
+
 
 Happy coding!

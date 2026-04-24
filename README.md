@@ -22,4 +22,4 @@ http://localhost:8080/swagger/index.html
 
 swag init -g cmd/api/main.go
 
-swag init -g cmd/api/main.go & docker compose up --build 
+docker-compose down & swag init -g cmd/api/main.go & docker compose up --build 
