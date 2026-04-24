@@ -47,6 +47,18 @@ func (r *userRepo) GetByEmail(ctx context.Context, email string) (*models.User, 
 	return &user, err
 }
 
+// NEW method – must also be declared in interfaces.go
+func (r *userRepo) GetByPhoneNumber(ctx context.Context, phone string) (*models.User, error) {
+	var user models.User
+	err := r.db.WithContext(ctx).
+		Where("phone_number = ?", phone).
+		First(&user).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	return &user, err
+}
+
 func (r *userRepo) GetByEmployeeID(ctx context.Context, employeeID string) (*models.User, error) {
 	var user models.User
 	err := r.db.WithContext(ctx).

@@ -62,14 +62,30 @@ func RegisterHandler(userRepo repository.UserRepository, accountRepo repository.
 			return
 		}
 
-		// Check if email already exists
+		// 1. Email uniqueness check
 		existing, _ := userRepo.GetByEmail(c.Request.Context(), req.Email)
 		if existing != nil {
 			response.Error(c, http.StatusConflict, "Email already registered", "EMAIL_EXISTS", "Email already registered", "email")
 			return
 		}
 
-		// Hash password
+		// 2. Phone number uniqueness check (if provided)
+		if req.PhoneNumber != "" {
+			existingPhone, _ := userRepo.GetByPhoneNumber(c.Request.Context(), req.PhoneNumber)
+			if existingPhone != nil {
+				response.Error(c, http.StatusConflict, "Phone number already registered", "PHONE_EXISTS", "Phone number already registered", "phone_number")
+				return
+			}
+		}
+
+		// 3. Employee ID uniqueness check
+		existingEmp, _ := userRepo.GetByEmployeeID(c.Request.Context(), req.EmployeeID)
+		if existingEmp != nil {
+			response.Error(c, http.StatusConflict, "Employee ID already exists", "EMPLOYEE_ID_EXISTS", "Employee ID already registered", "employee_id")
+			return
+		}
+
+		// 4. Hash password
 		hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 		if err != nil {
 			response.InternalError(c, "Failed to process password")
@@ -77,7 +93,7 @@ func RegisterHandler(userRepo repository.UserRepository, accountRepo repository.
 		}
 		hashedStr := string(hashedPassword)
 
-		// Create user (default role = "employee")
+		// 5. Create user (role defaults to "employee")
 		user := &models.User{
 			FullName:     req.FullName,
 			PhoneNumber:  req.PhoneNumber,
@@ -91,7 +107,7 @@ func RegisterHandler(userRepo repository.UserRepository, accountRepo repository.
 			return
 		}
 
-		// Create account (provider = "email")
+		// 6. Create email‑based account
 		account := &models.Account{
 			UserID:         user.ID,
 			Provider:       "email",
@@ -104,6 +120,7 @@ func RegisterHandler(userRepo repository.UserRepository, accountRepo repository.
 			return
 		}
 
+		// 7. Respond with new user
 		response.Created(c, "Registration successful", UserResponse{
 			ID:         user.ID,
 			FullName:   user.FullName,

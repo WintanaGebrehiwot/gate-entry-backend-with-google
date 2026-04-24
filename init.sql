@@ -160,7 +160,7 @@ INSERT INTO gates (id, gate_name, location, description) VALUES
 ('11111111-1111-1111-1111-111111111110', 'Rooftop Garden', 'Roof', 'Recreation area');
 
 -- 2. INSERT USERS (only admin, employee, guard roles kept)
--- Password for all emails: "Password123!" (hashed with bcrypt)
+-- Password for all emails: "Hello@123456!" (hashed with bcrypt)
 INSERT INTO users (id, full_name, phone_number, contact_email, role, permissions, is_active, employee_id, assigned_gate_id, created_by) VALUES
 ('22222222-2222-2222-2222-222222222201', 'Alice Admin', '555-0101', 'alice@example.com', 'admin', '{"manage_users": true}', TRUE, 'EMP001', NULL, NULL),
 ('22222222-2222-2222-2222-222222222202', 'Bob Guard', '555-0102', 'bob@example.com', 'guard', '{"scan": true}', TRUE, 'EMP002', '11111111-1111-1111-1111-111111111101', '22222222-2222-2222-2222-222222222201'),
