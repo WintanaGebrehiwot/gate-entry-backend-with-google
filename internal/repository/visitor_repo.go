@@ -72,3 +72,28 @@ func (r *visitorRepo) ListBlacklisted(ctx context.Context, limit, offset int) ([
 		Find(&visitors).Error
 	return visitors, err
 }
+
+func (r *visitorRepo) ListWithCount(ctx context.Context, limit, offset int) ([]models.Visitor, int64, error) {
+	var visitors []models.Visitor
+	var count int64
+
+	err := r.db.WithContext(ctx).Model(&models.Visitor{}).Count(&count).Error
+	if err != nil {
+		return nil, 0, err
+	}
+
+	err = r.db.WithContext(ctx).
+		Limit(limit).
+		Offset(offset).
+		Order("created_at DESC").
+		Find(&visitors).Error
+
+	return visitors, count, err
+}
+
+func (r *visitorRepo) UpdateFields(ctx context.Context, id uuid.UUID, fields map[string]interface{}) error {
+	return r.db.WithContext(ctx).
+		Model(&models.Visitor{}).
+		Where("id = ?", id).
+		Updates(fields).Error
+}

@@ -10,6 +10,9 @@ RUN go mod download
 # Copy the entire project
 COPY . .
 
+# Install swag and generate documentation
+RUN go install github.com/swaggo/swag/cmd/swag@latest && swag init -g cmd/api/main.go -o docs
+
 # Build the binary
 RUN CGO_ENABLED=0 GOOS=linux go build -o gate_entry_bin ./cmd/api/main.go
 

@@ -42,7 +42,18 @@ type UserResponse struct {
 	EmployeeID string    `json:"employee_id"`
 }
 
-// RegisterHandler creates a new user with role "employee" and an email/password account.
+// RegisterHandler godoc
+// @Summary      Register a new employee
+// @Description  Creates a user account with role "employee" and an email/password account
+// @Tags         auth
+// @Accept       json
+// @Produce      json
+// @Param        request  body      RegisterRequest  true  "Registration details"
+// @Success      201      {object}  response.ApiResponse{data=UserResponse}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      409      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
+// @Router       /auth/register [post]
 func RegisterHandler(userRepo repository.UserRepository, accountRepo repository.AccountRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var req RegisterRequest
@@ -89,7 +100,6 @@ func RegisterHandler(userRepo repository.UserRepository, accountRepo repository.
 			PasswordHash:   &hashedStr,
 		}
 		if err := accountRepo.Create(c.Request.Context(), account); err != nil {
-			// In production, consider rolling back user creation with a transaction
 			response.InternalError(c, "Failed to create account")
 			return
 		}
@@ -104,7 +114,18 @@ func RegisterHandler(userRepo repository.UserRepository, accountRepo repository.
 	}
 }
 
-// LoginHandler authenticates a user and returns a JWT.
+// LoginHandler godoc
+// @Summary      Login
+// @Description  Authenticate user and return a JWT token
+// @Tags         auth
+// @Accept       json
+// @Produce      json
+// @Param        request  body      LoginRequest  true  "Login credentials"
+// @Success      200      {object}  response.ApiResponse{data=AuthResponse}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      401      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
+// @Router       /auth/login [post]
 func LoginHandler(cfg *config.Config, userRepo repository.UserRepository, accountRepo repository.AccountRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var req LoginRequest
@@ -165,14 +186,34 @@ func LoginHandler(cfg *config.Config, userRepo repository.UserRepository, accoun
 	}
 }
 
-// ForgotPasswordHandler initiates password reset (stub).
+// ForgotPasswordHandler godoc
+// @Summary      Request password reset
+// @Description  Sends a password reset link to the user's email (stub)
+// @Tags         auth
+// @Accept       json
+// @Produce      json
+// @Param        request  body      object{email=string}  true  "Email address"
+// @Success      200      {object}  response.ApiResponse
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
+// @Router       /auth/forgot-password [post]
 func ForgotPasswordHandler(userRepo repository.UserRepository, pwdRepo repository.PasswordResetTokenRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		response.Error(c, http.StatusNotImplemented, "Not implemented yet", "NOT_IMPLEMENTED", "Password reset not yet implemented", "")
 	}
 }
 
-// ResetPasswordHandler resets password using token (stub).
+// ResetPasswordHandler godoc
+// @Summary      Reset password
+// @Description  Resets user password using a valid reset token (stub)
+// @Tags         auth
+// @Accept       json
+// @Produce      json
+// @Param        request  body      object{token=string,password=string}  true  "Reset token and new password"
+// @Success      200      {object}  response.ApiResponse
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
+// @Router       /auth/reset-password [post]
 func ResetPasswordHandler(userRepo repository.UserRepository, pwdRepo repository.PasswordResetTokenRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		response.Error(c, http.StatusNotImplemented, "Not implemented yet", "NOT_IMPLEMENTED", "Password reset not yet implemented", "")

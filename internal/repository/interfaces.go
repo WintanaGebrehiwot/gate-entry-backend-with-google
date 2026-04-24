@@ -20,6 +20,8 @@ type UserRepository interface {
 	List(ctx context.Context, limit, offset int) ([]models.User, error)
 	ListByRole(ctx context.Context, role string, limit, offset int) ([]models.User, error)
 	ListByGate(ctx context.Context, gateID uuid.UUID, limit, offset int) ([]models.User, error)
+	ListWithCount(ctx context.Context, limit, offset int) ([]models.User, int64, error)
+	UpdateFields(ctx context.Context, id uuid.UUID, fields map[string]interface{}) error
 }
 
 // GateRepository defines operations for gates.
@@ -30,6 +32,7 @@ type GateRepository interface {
 	Update(ctx context.Context, gate *models.Gate) error
 	Delete(ctx context.Context, id uuid.UUID) error
 	List(ctx context.Context, limit, offset int) ([]models.Gate, error)
+	ListWithCount(ctx context.Context, limit, offset int) ([]models.Gate, int64, error)
 }
 
 // DeviceRepository defines operations for devices.
@@ -43,6 +46,10 @@ type DeviceRepository interface {
 	Delete(ctx context.Context, id uuid.UUID) error
 	List(ctx context.Context, limit, offset int) ([]models.Device, error)
 	ListByStatus(ctx context.Context, status string, limit, offset int) ([]models.Device, error)
+	ListWithCount(ctx context.Context, limit, offset int) ([]models.Device, int64, error)
+	ListByStatusWithCount(ctx context.Context, status string, limit, offset int) ([]models.Device, int64, error)
+	UpdateFields(ctx context.Context, id uuid.UUID, fields map[string]interface{}) error
+	CountByStatus(ctx context.Context, status string) (int64, error)
 }
 
 // VisitorRepository defines operations for visitors.
@@ -54,6 +61,8 @@ type VisitorRepository interface {
 	Delete(ctx context.Context, id uuid.UUID) error
 	List(ctx context.Context, limit, offset int) ([]models.Visitor, error)
 	ListBlacklisted(ctx context.Context, limit, offset int) ([]models.Visitor, error)
+	ListWithCount(ctx context.Context, limit, offset int) ([]models.Visitor, int64, error)
+	UpdateFields(ctx context.Context, id uuid.UUID, fields map[string]interface{}) error
 }
 
 // VisitRepository defines operations for visits.
@@ -64,6 +73,10 @@ type VisitRepository interface {
 	GetActiveVisits(ctx context.Context, visitorID uuid.UUID) ([]models.Visit, error)
 	Update(ctx context.Context, visit *models.Visit) error
 	Delete(ctx context.Context, id uuid.UUID) error
+	ListWithCount(ctx context.Context, limit, offset int) ([]models.Visit, int64, error)
+	ListByVisitorWithCount(ctx context.Context, visitorID uuid.UUID, limit, offset int) ([]models.Visit, int64, error)
+	ListByStatusWithCount(ctx context.Context, status string, limit, offset int) ([]models.Visit, int64, error)
+	CountActive(ctx context.Context) (int64, error)
 }
 
 // AccountRepository defines operations for accounts (OAuth/password).
@@ -86,6 +99,18 @@ type ScanEventRepository interface {
 	ListByGuard(ctx context.Context, guardID uuid.UUID, limit, offset int) ([]models.ScanEvent, error)
 	ListByGate(ctx context.Context, gateID uuid.UUID, limit, offset int) ([]models.ScanEvent, error)
 	ListByTimeRange(ctx context.Context, start, end time.Time, limit, offset int) ([]models.ScanEvent, error)
+	ListWithFilter(ctx context.Context, filter ScanEventFilter) ([]models.ScanEvent, int64, error)
+	ListByGuardAndTimeRange(ctx context.Context, guardID uuid.UUID, start, end time.Time) ([]models.ScanEvent, error)
+	ListRecent(ctx context.Context, limit int) ([]models.ScanEvent, error)
+	CountToday(ctx context.Context) (int64, error)
+}
+
+type ScanEventFilter struct {
+	GateID  string
+	GuardID string
+	Success string // "true" or "false"
+	Limit   int
+	Offset  int
 }
 
 // PasswordResetTokenRepository defines operations for reset tokens.
@@ -104,4 +129,13 @@ type AuditLogRepository interface {
 	ListByActor(ctx context.Context, actorID uuid.UUID, limit, offset int) ([]models.AuditLog, error)
 	ListByTarget(ctx context.Context, targetType string, targetID uuid.UUID, limit, offset int) ([]models.AuditLog, error)
 	ListByTimeRange(ctx context.Context, start, end time.Time, limit, offset int) ([]models.AuditLog, error)
+	ListWithCount(ctx context.Context, filter AuditLogFilter, limit, offset int) ([]models.AuditLog, int64, error)
+}
+
+type AuditLogFilter struct {
+	ActorID    *uuid.UUID
+	TargetType string
+	TargetID   *uuid.UUID
+	StartTime  *time.Time
+	EndTime    *time.Time
 }

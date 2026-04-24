@@ -92,3 +92,77 @@ func (r *scanEventRepo) ListByTimeRange(ctx context.Context, start, end time.Tim
 		Find(&events).Error
 	return events, err
 }
+
+func (r *scanEventRepo) ListWithFilter(ctx context.Context, filter ScanEventFilter) ([]models.ScanEvent, int64, error) {
+	var events []models.ScanEvent
+	var count int64
+
+	query := r.db.WithContext(ctx).Model(&models.ScanEvent{})
+
+	if filter.GateID != "" {
+		if gateID, err := uuid.Parse(filter.GateID); err == nil {
+			query = query.Where("gate_id = ?", gateID)
+		}
+	}
+	if filter.GuardID != "" {
+		if guardID, err := uuid.Parse(filter.GuardID); err == nil {
+			query = query.Where("guard_id = ?", guardID)
+		}
+	}
+	if filter.Success == "true" {
+		query = query.Where("is_successful = ?", true)
+	} else if filter.Success == "false" {
+		query = query.Where("is_successful = ?", false)
+	}
+
+	err := query.Count(&count).Error
+	if err != nil {
+		return nil, 0, err
+	}
+
+	err = query.Preload("Device").
+		Preload("User").
+		Preload("Guard").
+		Preload("Gate").
+		Limit(filter.Limit).
+		Offset(filter.Offset).
+		Order("timestamp DESC").
+		Find(&events).Error
+
+	return events, count, err
+}
+
+func (r *scanEventRepo) ListByGuardAndTimeRange(ctx context.Context, guardID uuid.UUID, start, end time.Time) ([]models.ScanEvent, error) {
+	var events []models.ScanEvent
+	err := r.db.WithContext(ctx).
+		Where("guard_id = ? AND timestamp BETWEEN ? AND ?", guardID, start, end).
+		Order("timestamp DESC").
+		Find(&events).Error
+	return events, err
+}
+
+func (r *scanEventRepo) ListRecent(ctx context.Context, limit int) ([]models.ScanEvent, error) {
+	var events []models.ScanEvent
+	err := r.db.WithContext(ctx).
+		Preload("Device").
+		Preload("User").
+		Preload("Guard").
+		Preload("Gate").
+		Limit(limit).
+		Order("timestamp DESC").
+		Find(&events).Error
+	return events, err
+}
+
+func (r *scanEventRepo) CountToday(ctx context.Context) (int64, error) {
+	var count int64
+	now := time.Now()
+	startOfDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	endOfDay := startOfDay.Add(24 * time.Hour)
+
+	err := r.db.WithContext(ctx).
+		Model(&models.ScanEvent{}).
+		Where("timestamp BETWEEN ? AND ?", startOfDay, endOfDay).
+		Count(&count).Error
+	return count, err
+}

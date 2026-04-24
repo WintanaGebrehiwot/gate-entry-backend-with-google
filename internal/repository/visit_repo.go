@@ -63,3 +63,70 @@ func (r *visitRepo) Update(ctx context.Context, visit *models.Visit) error {
 func (r *visitRepo) Delete(ctx context.Context, id uuid.UUID) error {
 	return r.db.WithContext(ctx).Delete(&models.Visit{}, "id = ?", id).Error
 }
+
+func (r *visitRepo) ListWithCount(ctx context.Context, limit, offset int) ([]models.Visit, int64, error) {
+	var visits []models.Visit
+	var count int64
+
+	err := r.db.WithContext(ctx).Model(&models.Visit{}).Count(&count).Error
+	if err != nil {
+		return nil, 0, err
+	}
+
+	err = r.db.WithContext(ctx).
+		Preload("Visitor").
+		Limit(limit).
+		Offset(offset).
+		Order("created_at DESC").
+		Find(&visits).Error
+
+	return visits, count, err
+}
+
+func (r *visitRepo) ListByVisitorWithCount(ctx context.Context, visitorID uuid.UUID, limit, offset int) ([]models.Visit, int64, error) {
+	var visits []models.Visit
+	var count int64
+
+	query := r.db.WithContext(ctx).Model(&models.Visit{}).Where("visitor_id = ?", visitorID)
+	err := query.Count(&count).Error
+	if err != nil {
+		return nil, 0, err
+	}
+
+	err = query.Preload("Visitor").
+		Limit(limit).
+		Offset(offset).
+		Order("valid_from DESC").
+		Find(&visits).Error
+
+	return visits, count, err
+}
+
+func (r *visitRepo) ListByStatusWithCount(ctx context.Context, status string, limit, offset int) ([]models.Visit, int64, error) {
+	var visits []models.Visit
+	var count int64
+
+	query := r.db.WithContext(ctx).Model(&models.Visit{}).Where("status = ?", status)
+	err := query.Count(&count).Error
+	if err != nil {
+		return nil, 0, err
+	}
+
+	err = query.Preload("Visitor").
+		Limit(limit).
+		Offset(offset).
+		Order("created_at DESC").
+		Find(&visits).Error
+
+	return visits, count, err
+}
+
+func (r *visitRepo) CountActive(ctx context.Context) (int64, error) {
+	var count int64
+	now := time.Now()
+	err := r.db.WithContext(ctx).
+		Model(&models.Visit{}).
+		Where("status = ? AND valid_from <= ? AND valid_until >= ?", "active", now, now).
+		Count(&count).Error
+	return count, err
+}
