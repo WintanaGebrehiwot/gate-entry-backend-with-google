@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"net/http"
 	"gate_entry/internal/helpers"
 	"gate_entry/internal/middleware"
 	"gate_entry/internal/models"
@@ -230,7 +231,8 @@ func ListUsersHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 
 // CreateUserHandler godoc
 // @Summary      Create a new user (admin only)
-// @Description  Creates a user with a specified role and an associated email/password account
+// @Description  Creates a user with a specified role and an associated email/password account.
+//               If no password is supplied, a default password "Hello@123456" is assigned.
 // @Tags         users
 // @Accept       json
 // @Produce      json
@@ -246,7 +248,7 @@ func CreateUserHandler(userRepo repository.UserRepository, accountRepo repositor
 		var req struct {
 			FullName    string `json:"full_name" binding:"required"`
 			Email       string `json:"email" binding:"required,email"`
-			Password    string `json:"password" binding:"required,min=6"`
+			Password    string `json:"password" binding:"omitempty,min=6"` // optional
 			PhoneNumber string `json:"phone_number"`
 			EmployeeID  string `json:"employee_id" binding:"required"`
 			Role        string `json:"role"`
@@ -256,20 +258,49 @@ func CreateUserHandler(userRepo repository.UserRepository, accountRepo repositor
 			return
 		}
 
+		// Default password if none provided
+		if req.Password == "" {
+			req.Password = "Hello@123456"
+		}
+
+		// Check email uniqueness
 		existing, _ := userRepo.GetByEmail(c.Request.Context(), req.Email)
 		if existing != nil {
-			response.Error(c, 409, "Email already registered", "EMAIL_EXISTS", "Email already registered", "email")
+			response.Error(c, http.StatusConflict, "Email already registered", "EMAIL_EXISTS", "Email already registered", "email")
 			return
 		}
 
-		hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+		// Check phone number uniqueness (if provided)
+		if req.PhoneNumber != "" {
+			existingPhone, _ := userRepo.GetByPhoneNumber(c.Request.Context(), req.PhoneNumber)
+			if existingPhone != nil {
+				response.Error(c, http.StatusConflict, "Phone number already registered", "PHONE_EXISTS", "Phone number already registered", "phone_number")
+				return
+			}
+		}
+
+		// Check employee ID uniqueness
+		existingEmp, _ := userRepo.GetByEmployeeID(c.Request.Context(), req.EmployeeID)
+		if existingEmp != nil {
+			response.Error(c, http.StatusConflict, "Employee ID already exists", "EMPLOYEE_ID_EXISTS", "Employee ID already registered", "employee_id")
+			return
+		}
+
+		// Hash password
+		hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+		if err != nil {
+			response.InternalError(c, "Failed to process password")
+			return
+		}
 		hashedStr := string(hashedPassword)
 
+		// Default role
 		role := req.Role
 		if role == "" {
 			role = "employee"
 		}
 
+		// Create user
 		user := &models.User{
 			FullName:     req.FullName,
 			PhoneNumber:  req.PhoneNumber,
@@ -283,6 +314,7 @@ func CreateUserHandler(userRepo repository.UserRepository, accountRepo repositor
 			return
 		}
 
+		// Create email account
 		account := &models.Account{
 			UserID:         user.ID,
 			Provider:       "email",
