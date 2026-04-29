@@ -112,8 +112,49 @@ The backend uses:
 - `DATABASE_URL`
 - `JWT_SECRET`
 - `PORT`
+- `ACCESS_TOKEN_EXPIRY_MIN` (default: 15 minutes)
+- `REFRESH_TOKEN_EXPIRY_DAY` (default: 30 days)
+- `SECURE_COOKIE` (set to `true` in production to enforce HTTPS on cookies)
 
 These are already configured in `docker-compose.yml`. You can override them in a `.env` file if needed.
+
+---
+
+## 🔐 Authentication – Important for Frontend
+
+The backend uses a **two‑token** system:
+
+- **Access token** (short‑lived, 15 minutes) – returned in the JSON body.
+- **Refresh token** (long‑lived, 30 days) – stored securely as an **HttpOnly cookie**.
+
+### For web clients (browser)
+
+1. **Login**  
+   `POST /auth/login` with credentials.
+   - Response body: `{ "access_token": "...", "user": {...}, "expires_at": ... }`
+   - The `refresh_token` is **automatically** set as a cookie by the server. You do **not** need to store or handle it manually.
+
+2. **Access protected endpoints**  
+   Send the `access_token` in the `Authorization` header:  
+   `Authorization: Bearer <access_token>`
+
+3. **Refresh the access token**  
+   When the access token expires, call `POST /auth/refresh`.  
+   - The browser will send the `refresh_token` cookie automatically.
+   - The response contains a **new** `access_token`.  
+   - The refresh token cookie is also rotated automatically (increased security).
+
+4. **Logout**  
+   Call `POST /auth/logout`.  
+   - The server will invalidate the refresh token and clear the cookie.
+
+> 💡 **Why HttpOnly cookies?**  
+> The refresh token is never accessible to JavaScript, which protects it from XSS attacks.  
+> The cookie is scoped to `SameSite=Strict` and only sent to `/auth` endpoints, so CSRF is not a risk.
+
+### For mobile / API clients (non‑browser)
+
+Mobile apps should store the `refresh_token` (received as a cookie in the login response) securely, and send it back as a cookie header in subsequent `/auth/refresh` and `/auth/logout` requests.
 
 ---
 
@@ -122,6 +163,8 @@ These are already configured in `docker-compose.yml`. You can override them in a
 - The backend is treated as a **black box** – you only interact via its API.
 - Make sure the backend is running before starting frontend development.
 - API base URL: `http://localhost:8080`
+- **Never store the access token in cookies or localStorage** – keep it in memory only (e.g., a variable in your state management). The refresh token is already handled by the browser.
+- If your frontend runs on a different domain than `localhost:8080`, you may need to adjust CORS settings and the cookie’s `SameSite` attribute.
 
 ---
 
@@ -180,15 +223,6 @@ docker exec -it gate_entry_db pg_isready -U admin
 
 ---
 
-## 📬 Support
-
-If anything doesn’t work, contact the backend team with:
-
-- Error logs
-- Steps to reproduce
-
----
-
 ## ✅ Done
 
 Once running, the frontend can start integrating with:
@@ -197,139 +231,13 @@ Once running, the frontend can start integrating with:
 http://localhost:8080
 ```
 
-
-Based on the updated code with role restrictions applied, here's the revised permission matrix.
-
 ---
-
-## 1. Admin Users (Role: `admin`)
-
-Admins have full system control.
-
-| Endpoint | Method | Access | Description |
-|----------|--------|--------|-------------|
-| `/auth/*` | POST | Public | Register, login, password reset |
-| `/users/me` | GET, PUT, PATCH | Authenticated | Manage own profile |
-| `/users/me/devices` | GET | Authenticated | View own devices |
-| `/users` | GET, POST | Admin only | List/create users |
-| `/users/:id` | GET, PUT, PATCH | Admin only | Manage any user |
-| `/users/:id/promote` | POST | Admin only | Change user role |
-| `/users/:id/deactivate` | POST | Admin only | Deactivate user |
-| `/gates` | GET, POST | Admin (POST), All (GET) | List/create gates |
-| `/gates/:id` | GET, PUT, PATCH, DELETE | Admin (write), All (GET) | Manage gate |
-| `/devices` | GET, POST | Authenticated | List/register devices |
-| `/devices/pending` | GET | Admin, security_manager | View pending approvals |
-| `/devices/:id` | GET, PUT, PATCH | Admin (PUT), Owner/Admin (GET/PATCH) | Manage device |
-| `/devices/:id/approve` | POST | Admin, security_manager | Approve device |
-| `/devices/:id/reject` | POST | Admin, security_manager | Reject device |
-| `/devices/:id/sticker` | GET | Admin only | Generate sticker |
-| `/visitors` | GET, POST | Guard, Admin | List/register visitors |
-| `/visitors/:id` | GET, PUT, PATCH | Guard, Admin | Manage visitor |
-| `/visitors/:id/blacklist` | POST | Admin, security_manager | Blacklist visitor |
-| `/visits` | GET, POST | Guard, Admin | List/create visits |
-| `/visits/:id` | GET | Guard, Admin | View visit |
-| `/visits/:id/send-credentials` | POST | Guard, Admin | Resend QR/PIN |
-| `/visits/:id/extend` | PATCH | Guard, Admin | Extend visit |
-| `/scan` | POST | Guard, Admin | Process gate scan |
-| `/scan-events` | GET | Authenticated | View scan logs |
-| `/scan-events/:id` | GET | Authenticated | View single scan |
-| `/guards/me/scans` | GET | Guard, Admin | Own daily scans |
-| `/dashboard/stats` | GET | Admin only | System statistics |
-| `/dashboard/recent-scans` | GET | Admin only | Recent scans |
-| `/audit-logs` | GET | Admin only | View audit trail |
-| `/audit-logs/:id` | GET | Admin only | View audit entry |
-
----
-
-## 2. Employee Users (Role: `employee`)
-
-Employees manage only their own profile and devices.
-
-| Endpoint | Method | Access | Description |
-|----------|--------|--------|-------------|
-| `/auth/register` | POST | Public | Self-registration |
-| `/auth/login` | POST | Public | Login |
-| `/auth/forgot-password` | POST | Public | Request reset |
-| `/auth/reset-password` | POST | Public | Reset password |
-| `/users/me` | GET, PUT, PATCH | Authenticated | Own profile |
-| `/users/me/devices` | GET | Authenticated | Own devices |
-| `/devices` | POST | Authenticated | Register device |
-| `/devices/:id` | GET, PATCH | Owner only | View/update own device |
-| `/gates` | GET | Authenticated | View gates |
-| `/gates/:id` | GET | Authenticated | View gate |
-| `/scan-events` | GET | Authenticated | (Limited view) |
-
-**Employees cannot access visitor or visit endpoints.**
-
----
-
-## 3. Guard Users (Role: `guard`)
-
-Guards manage visitors, visits, and process scans.
-
-| Endpoint | Method | Access | Description |
-|----------|--------|--------|-------------|
-| `/auth/login` | POST | Public | Login |
-| `/auth/forgot-password` | POST | Public | Request reset |
-| `/auth/reset-password` | POST | Public | Reset password |
-| `/users/me` | GET, PUT, PATCH | Authenticated | Own profile |
-| `/visitors` | GET, POST | Guard, Admin | List/register visitors |
-| `/visitors/:id` | GET, PUT, PATCH | Guard, Admin | Manage visitor |
-| `/visits` | GET, POST | Guard, Admin | List/create visits |
-| `/visits/:id` | GET | Guard, Admin | View visit |
-| `/visits/:id/send-credentials` | POST | Guard, Admin | Resend QR/PIN |
-| `/visits/:id/extend` | PATCH | Guard, Admin | Extend visit |
-| `/scan` | POST | Guard, Admin | Process scan |
-| `/scan-events` | GET | Authenticated | View scan logs |
-| `/scan-events/:id` | GET | Authenticated | View single scan |
-| `/guards/me/scans` | GET | Guard, Admin | Own daily scans |
-| `/devices` | GET | Authenticated | View devices (for verification) |
-| `/gates` | GET | Authenticated | View gates |
-
-**Guards cannot perform admin actions (user management, device approval, blacklisting, dashboard, audit logs).**
-
----
-
-## 4. System (Backend Automated Actions)
-
-| Action | Trigger | Description |
-|--------|---------|-------------|
-| **Generate QR Token** | Device registration | Creates unique QR token for new device |
-| **Send QR/PIN Notification** | Visit creation or credential resend | (Stubbed) Sends email/SMS with access credentials |
-| **Password Reset Email** | Forgot password request | (Stubbed) Sends email with reset token |
-| **Audit Logging** | Admin actions (approve/reject device, blacklist, promote, extend visit) | Records who did what and when |
-| **Scan Event Recording** | Every `/scan` request | Logs attempt outcome with device, user, guard, gate, timestamp |
-| **Sticker Generation** | `/devices/:id/sticker` | Returns printable sticker HTML/PDF |
-| **JWT Validation** | Every protected request | Validates token and injects user context |
-
----
-
-## 5. All Authenticated Users (Common Endpoints)
-
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/health` | GET | Public health check |
-| `/users/me` | GET, PUT, PATCH | Manage own profile |
-| `/users/me/devices` | GET | List own devices |
-| `/gates` | GET | View gates |
-| `/gates/:id` | GET | View single gate |
-| `/devices` | GET | List devices (employees see own only, guards see all for scanning context) |
-| `/devices/:id` | GET | View a device (restricted to owner or admin) |
-| `/scan-events` | GET | View scan history (may be filtered by role) |
-| `/scan-events/:id` | GET | View single scan event |
-
----
-
-**Key Changes from Previous Version:**
-- Visitor and visit endpoints are now **exclusively accessible to guards and admins**.
-- Employees cannot view or manage visitor/visit data.
-- The route groups in `main.go` enforce these restrictions via `RequireRole` middleware.
 
 # API Documentation (Swagger UI)
 
 The frontend team can access and test all available APIs using the Swagger UI below:
 
-```text
+```
 http://localhost:8080/swagger/index.html#/
 ```
 
@@ -341,19 +249,21 @@ Some endpoints require authentication.
 
 To access protected APIs:
 
-1. Use the **Login API** to generate an access token.
-2. Copy the returned access token.
+1. Use the **Login API** to obtain an access token.
+2. The response will contain the `access_token`.  
+   (The `refresh_token` is automatically set as a cookie – you don’t need to copy it.)
 3. Open Swagger UI and click the **Authorize** button (top-right corner).
 4. Paste the token using the format below:
 
-```text
-Bearer <access_token>
-```
+   ```
+   Bearer <access_token>
+   ```
 
-> ⚠️ Important: Include a space between `Bearer` and the token.
+   > ⚠️ Important: Include a space between `Bearer` and the token.
 
 5. Click **Authorize**.
-6. You can now test authenticated endpoints.
+6. You can now test authenticated endpoints.  
+   *(For endpoints like `/auth/refresh` and `/auth/logout`, the cookie is used automatically – Swagger may require you to manually include it if testing via the UI.)*
 
 ---
 
@@ -361,31 +271,35 @@ Bearer <access_token>
 
 ### Token Returned from Login API
 
-```text
+```
 eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.exampleToken123
 ```
 
 ### Value to Paste in Swagger Authorize Field
 
-```text
+```
 Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.exampleToken123
 ```
+
+---
 
 ## Default User Password
 
 For development and testing purposes, all user accounts currently use the following default password:
 
-```text id="9z2qtp"
+```
 Hello@123456
 ```
 
 > ⚠️ Please use this password when logging in with any existing test or seeded user account.
 
+---
+
 # Test User Accounts
 
 All test accounts use the same default password:
 
-```text id="o8e2rw"
+```
 Hello@123456
 ```
 
@@ -420,5 +334,124 @@ Hello@123456
 | Maria Employee | `maria@example.com` | `Hello@123456` | Active   |
 | Jill Inactive  | `jill@example.com`  | `Hello@123456` | Inactive |
 
+---
+
+# Permission Matrix (Updated)
+
+## 1. Public Endpoints (no authentication required)
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/health` | GET | Health check |
+| `/auth/register` | POST | Self‑registration |
+| `/auth/login` | POST | Login (returns access token, sets refresh cookie) |
+| `/auth/forgot-password` | POST | Request password reset (stub) |
+| `/auth/reset-password` | POST | Reset password (stub) |
+| `/auth/refresh` | POST | Refresh access token (cookie required) |
+| `/auth/logout` | POST | Logout (cookie required) |
+
+---
+
+## 2. Admin Users (Role: `admin`)
+
+Admins have full system control.
+
+| Endpoint | Method | Access | Description |
+|----------|--------|--------|-------------|
+| `/users/me` | GET, PUT, PATCH | Authenticated | Manage own profile |
+| `/users/me/devices` | GET | Authenticated | View own devices |
+| `/users` | GET, POST | Admin only | List/create users |
+| `/users/:id` | GET, PUT, PATCH | Admin only | Manage any user |
+| `/users/:id/promote` | POST | Admin only | Change user role |
+| `/users/:id/deactivate` | POST | Admin only | Deactivate user |
+| `/gates` | GET, POST | Admin (POST), All (GET) | List/create gates |
+| `/gates/:id` | GET, PUT, PATCH, DELETE | Admin (write), All (GET) | Manage gate |
+| `/devices` | GET, POST | Authenticated | List/register devices |
+| `/devices/pending` | GET | Admin, security_manager | View pending approvals |
+| `/devices/:id` | GET, PUT, PATCH | Admin (PUT), Owner/Admin (GET/PATCH) | Manage device |
+| `/devices/:id/approve` | POST | Admin, security_manager | Approve device |
+| `/devices/:id/reject` | POST | Admin, security_manager | Reject device |
+| `/devices/:id/sticker` | GET | Admin only | Generate sticker |
+| `/visitors` | GET, POST | Guard, Admin | List/register visitors |
+| `/visitors/:id` | GET, PUT, PATCH | Guard, Admin | Manage visitor |
+| `/visitors/:id/blacklist` | POST | Admin, security_manager | Blacklist visitor |
+| `/visits` | GET, POST | Guard, Admin | List/create visits |
+| `/visits/:id` | GET | Guard, Admin | View visit |
+| `/visits/:id/send-credentials` | POST | Guard, Admin | Resend QR/PIN |
+| `/visits/:id/extend` | PATCH | Guard, Admin | Extend visit |
+| `/scan` | POST | Guard, Admin | Process gate scan |
+| `/scan-events` | GET | Authenticated | View scan logs |
+| `/scan-events/:id` | GET | Authenticated | View single scan |
+| `/guards/me/scans` | GET | Guard, Admin | Own daily scans |
+| `/dashboard/stats` | GET | Admin only | System statistics |
+| `/dashboard/recent-scans` | GET | Admin only | Recent scans |
+| `/audit-logs` | GET | Admin only | View audit trail |
+| `/audit-logs/:id` | GET | Admin only | View audit entry |
+
+---
+
+## 3. Employee Users (Role: `employee`)
+
+Employees manage only their own profile and devices.
+
+| Endpoint | Method | Access | Description |
+|----------|--------|--------|-------------|
+| `/users/me` | GET, PUT, PATCH | Authenticated | Own profile |
+| `/users/me/devices` | GET | Authenticated | Own devices |
+| `/devices` | POST | Authenticated | Register device |
+| `/devices/:id` | GET, PATCH | Owner only | View/update own device |
+| `/gates` | GET | Authenticated | View gates |
+| `/gates/:id` | GET | Authenticated | View gate |
+| `/scan-events` | GET | Authenticated | (Limited view) |
+
+**Employees cannot access visitor or visit endpoints.**
+
+---
+
+## 4. Guard Users (Role: `guard`)
+
+Guards manage visitors, visits, and process scans.
+
+| Endpoint | Method | Access | Description |
+|----------|--------|--------|-------------|
+| `/users/me` | GET, PUT, PATCH | Authenticated | Own profile |
+| `/visitors` | GET, POST | Guard, Admin | List/register visitors |
+| `/visitors/:id` | GET, PUT, PATCH | Guard, Admin | Manage visitor |
+| `/visits` | GET, POST | Guard, Admin | List/create visits |
+| `/visits/:id` | GET | Guard, Admin | View visit |
+| `/visits/:id/send-credentials` | POST | Guard, Admin | Resend QR/PIN |
+| `/visits/:id/extend` | PATCH | Guard, Admin | Extend visit |
+| `/scan` | POST | Guard, Admin | Process scan |
+| `/scan-events` | GET | Authenticated | View scan logs |
+| `/scan-events/:id` | GET | Authenticated | View single scan |
+| `/guards/me/scans` | GET | Guard, Admin | Own daily scans |
+| `/devices` | GET | Authenticated | View devices (for verification) |
+| `/gates` | GET | Authenticated | View gates |
+
+**Guards cannot perform admin actions (user management, device approval, blacklisting, dashboard, audit logs).**
+
+---
+
+## 5. System (Backend Automated Actions)
+
+| Action | Trigger | Description |
+|--------|---------|-------------|
+| **Generate QR Token** | Device registration | Creates unique QR token for new device |
+| **Send QR/PIN Notification** | Visit creation or credential resend | (Stubbed) Sends email/SMS with access credentials |
+| **Password Reset Email** | Forgot password request | (Stubbed) Sends email with reset token |
+| **Audit Logging** | Admin actions (approve/reject device, blacklist, promote, extend visit) | Records who did what and when |
+| **Scan Event Recording** | Every `/scan` request | Logs attempt outcome with device, user, guard, gate, timestamp |
+| **Sticker Generation** | `/devices/:id/sticker` | Returns printable sticker HTML/PDF |
+| **JWT Validation** | Every protected request | Validates access token and injects user context |
+
+---
 
 Happy coding!
+```
+
+**Summary of changes:**
+- Added `ACCESS_TOKEN_EXPIRY_MIN`, `REFRESH_TOKEN_EXPIRY_DAY`, and `SECURE_COOKIE` to environment variables.
+- New **“Authentication – Important for Frontend”** section explaining the two‑token flow and the HttpOnly cookie.
+- Updated Swagger UI instructions to mention that the refresh token is handled automatically.
+- Added `/auth/refresh` and `/auth/logout` to the **Public Endpoints** table.
+- Adjusted the permission matrix titles to include the new endpoints.
