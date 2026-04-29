@@ -2199,11 +2199,45 @@ paths:
       summary: Resend QR/PIN credentials (guard/admin only)
       tags:
       - visits
+  /auth/forgot-password:
+    post:
+      consumes:
+      - application/json
+      description: Sends a password reset link to the user's email (stub)
+      parameters:
+      - description: Email address
+        in: body
+        name: request
+        required: true
+        schema:
+          properties:
+            email:
+              type: string
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.ApiResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.ApiResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.ApiResponse'
+      summary: Request password reset
+      tags:
+      - auth
   /auth/login:
     post:
       consumes:
       - application/json
-      description: Authenticate user and return access/refresh tokens
+      description: Authenticate user and return an access token + set refresh token
+        as HttpOnly cookie
       parameters:
       - description: Login credentials
         in: body
@@ -2217,7 +2251,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.ApiResponse'
+            allOf:
+            - $ref: '#/definitions/response.ApiResponse'
+            - properties:
+                data:
+                  properties:
+                    access_token:
+                      type: string
+                    expires_at:
+                      type: integer
+                    user:
+                      $ref: '#/definitions/handlers.UserResponse'
+                  type: object
+              type: object
         "400":
           description: Bad Request
           schema:
@@ -2237,17 +2283,7 @@ paths:
     post:
       consumes:
       - application/json
-      description: Revoke the refresh token and end the associated session
-      parameters:
-      - description: Refresh token
-        in: body
-        name: request
-        required: true
-        schema:
-          properties:
-            refresh_token:
-              type: string
-          type: object
+      description: Revokes the refresh token cookie and ends the associated session
       produces:
       - application/json
       responses:
@@ -2255,8 +2291,8 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.ApiResponse'
-        "400":
-          description: Bad Request
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.ApiResponse'
       summary: Logout
@@ -2266,30 +2302,31 @@ paths:
     post:
       consumes:
       - application/json
-      description: Use a valid refresh token to get new access and refresh tokens
-      parameters:
-      - description: Refresh token
-        in: body
-        name: request
-        required: true
-        schema:
-          properties:
-            refresh_token:
-              type: string
-          type: object
+      description: Uses the refresh token cookie to issue a new access token and rotate
+        the refresh token
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.ApiResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/response.ApiResponse'
+            allOf:
+            - $ref: '#/definitions/response.ApiResponse'
+            - properties:
+                data:
+                  properties:
+                    access_token:
+                      type: string
+                    expires_at:
+                      type: integer
+                  type: object
+              type: object
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.ApiResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.ApiResponse'
       summary: Refresh tokens
@@ -2333,6 +2370,41 @@ paths:
           schema:
             $ref: '#/definitions/response.ApiResponse'
       summary: Register a new employee
+      tags:
+      - auth
+  /auth/reset-password:
+    post:
+      consumes:
+      - application/json
+      description: Resets user password using a valid reset token (stub)
+      parameters:
+      - description: Reset token and new password
+        in: body
+        name: request
+        required: true
+        schema:
+          properties:
+            password:
+              type: string
+            token:
+              type: string
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.ApiResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.ApiResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.ApiResponse'
+      summary: Reset password
       tags:
       - auth
   /health:

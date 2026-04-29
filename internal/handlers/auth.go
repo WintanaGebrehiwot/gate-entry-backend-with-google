@@ -17,7 +17,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// --- Request / Response types (unchanged) ---
+// ------- Request / Response types -------
 
 type RegisterRequest struct {
 	FullName    string `json:"full_name" binding:"required"`
@@ -40,20 +40,20 @@ type UserResponse struct {
 	EmployeeID string    `json:"employee_id"`
 }
 
-// --- Handler functions ---
+// ------- Handlers -------
 
-// RegisterHandler (unchanged, kept for completeness)
-// @Summary Register a new employee
-// @Description Creates a user account with role "employee" and an email/password account
-// @Tags auth
-// @Accept json
-// @Produce json
-// @Param request body RegisterRequest true "Registration details"
-// @Success 201 {object} response.ApiResponse{data=UserResponse}
-// @Failure 400 {object} response.ApiResponse
-// @Failure 409 {object} response.ApiResponse
-// @Failure 500 {object} response.ApiResponse
-// @Router /auth/register [post]
+// RegisterHandler godoc
+// @Summary      Register a new employee
+// @Description  Creates a user account with role "employee" and an email/password account
+// @Tags         auth
+// @Accept       json
+// @Produce      json
+// @Param        request  body      RegisterRequest  true  "Registration details"
+// @Success      201      {object}  response.ApiResponse{data=UserResponse}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      409      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
+// @Router       /auth/register [post]
 func RegisterHandler(userRepo repository.UserRepository, accountRepo repository.AccountRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var req RegisterRequest
@@ -62,14 +62,14 @@ func RegisterHandler(userRepo repository.UserRepository, accountRepo repository.
 			return
 		}
 
-		// 1. Email uniqueness
+		// Email uniqueness
 		existing, _ := userRepo.GetByEmail(c.Request.Context(), req.Email)
 		if existing != nil {
 			response.Error(c, http.StatusConflict, "Email already registered", "EMAIL_EXISTS", "Email already registered", "email")
 			return
 		}
 
-		// 2. Phone uniqueness (if provided)
+		// Phone uniqueness (optional)
 		if req.PhoneNumber != "" {
 			existingPhone, _ := userRepo.GetByPhoneNumber(c.Request.Context(), req.PhoneNumber)
 			if existingPhone != nil {
@@ -78,14 +78,14 @@ func RegisterHandler(userRepo repository.UserRepository, accountRepo repository.
 			}
 		}
 
-		// 3. Employee ID uniqueness
+		// Employee ID uniqueness
 		existingEmp, _ := userRepo.GetByEmployeeID(c.Request.Context(), req.EmployeeID)
 		if existingEmp != nil {
 			response.Error(c, http.StatusConflict, "Employee ID already exists", "EMPLOYEE_ID_EXISTS", "Employee ID already registered", "employee_id")
 			return
 		}
 
-		// 4. Hash password
+		// Hash password
 		hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 		if err != nil {
 			response.InternalError(c, "Failed to process password")
@@ -93,7 +93,7 @@ func RegisterHandler(userRepo repository.UserRepository, accountRepo repository.
 		}
 		hashedStr := string(hashedPassword)
 
-		// 5. Create user
+		// Create user
 		user := &models.User{
 			FullName:     req.FullName,
 			PhoneNumber:  req.PhoneNumber,
@@ -107,7 +107,7 @@ func RegisterHandler(userRepo repository.UserRepository, accountRepo repository.
 			return
 		}
 
-		// 6. Create email account
+		// Create account
 		account := &models.Account{
 			UserID:         user.ID,
 			Provider:       "email",
@@ -130,18 +130,18 @@ func RegisterHandler(userRepo repository.UserRepository, accountRepo repository.
 	}
 }
 
-// LoginHandler (updated with refresh token & session)
-// @Summary Login
-// @Description Authenticate user and return access/refresh tokens
-// @Tags auth
-// @Accept json
-// @Produce json
-// @Param request body LoginRequest true "Login credentials"
-// @Success 200 {object} response.ApiResponse
-// @Failure 400 {object} response.ApiResponse
-// @Failure 401 {object} response.ApiResponse
-// @Failure 500 {object} response.ApiResponse
-// @Router /auth/login [post]
+// LoginHandler godoc
+// @Summary      Login
+// @Description  Authenticate user and return an access token + set refresh token as HttpOnly cookie
+// @Tags         auth
+// @Accept       json
+// @Produce      json
+// @Param        request  body      LoginRequest  true  "Login credentials"
+// @Success      200      {object}  response.ApiResponse{data=object{access_token=string,user=UserResponse,expires_at=int}}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      401      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
+// @Router       /auth/login [post]
 func LoginHandler(cfg *config.Config, userRepo repository.UserRepository, accountRepo repository.AccountRepository, sessionRepo repository.SessionRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var req LoginRequest
@@ -150,7 +150,6 @@ func LoginHandler(cfg *config.Config, userRepo repository.UserRepository, accoun
 			return
 		}
 
-		// Find user by email
 		user, err := userRepo.GetByEmail(c.Request.Context(), req.Email)
 		if err != nil || user == nil {
 			response.Unauthorized(c, "Invalid email or password")
@@ -161,20 +160,18 @@ func LoginHandler(cfg *config.Config, userRepo repository.UserRepository, accoun
 			return
 		}
 
-		// Get email account
 		account, err := accountRepo.GetByUserAndProvider(c.Request.Context(), user.ID, "email")
 		if err != nil || account == nil || account.PasswordHash == nil {
 			response.Unauthorized(c, "Invalid email or password")
 			return
 		}
 
-		// Compare password
 		if err := bcrypt.CompareHashAndPassword([]byte(*account.PasswordHash), []byte(req.Password)); err != nil {
 			response.Unauthorized(c, "Invalid email or password")
 			return
 		}
 
-		// --- Generate short‑lived access token ---
+		// --- Generate access token ---
 		accessExp := time.Now().Add(time.Duration(cfg.AccessTokenExpiryMin) * time.Minute)
 		accessToken := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 			"user_id":     user.ID.String(),
@@ -188,7 +185,7 @@ func LoginHandler(cfg *config.Config, userRepo repository.UserRepository, accoun
 			return
 		}
 
-		// --- Generate opaque refresh token and session ---
+		// --- Generate refresh token & session ---
 		refreshToken := generateRefreshToken()
 		deviceInfo := c.GetHeader("User-Agent")
 		clientIP := c.ClientIP()
@@ -205,9 +202,21 @@ func LoginHandler(cfg *config.Config, userRepo repository.UserRepository, accoun
 			return
 		}
 
+		// --- Set refresh token cookie ---
+		maxAge := cfg.RefreshTokenExpiryDay * 86400
+		c.SetCookie(
+			"refresh_token",
+			refreshToken,
+			maxAge,
+			"/auth",
+			"",
+			cfg.SecureCookie,
+			true,
+		)
+		c.SetSameSite(http.SameSiteStrictMode)
+
 		response.Success(c, "Login successful", gin.H{
-			"access_token":  accessTokenString,
-			"refresh_token": refreshToken,
+			"access_token": accessTokenString,
 			"user": UserResponse{
 				ID:         user.ID,
 				FullName:   user.FullName,
@@ -220,35 +229,31 @@ func LoginHandler(cfg *config.Config, userRepo repository.UserRepository, accoun
 	}
 }
 
-// RefreshTokenHandler issues a new access token and rotates the refresh token.
-// @Summary Refresh tokens
-// @Description Use a valid refresh token to get new access and refresh tokens
-// @Tags auth
-// @Accept json
-// @Produce json
-// @Param request body object{refresh_token=string} true "Refresh token"
-// @Success 200 {object} response.ApiResponse
-// @Failure 400 {object} response.ApiResponse
-// @Failure 401 {object} response.ApiResponse
-// @Router /auth/refresh [post]
+// RefreshTokenHandler godoc
+// @Summary      Refresh tokens
+// @Description  Uses the refresh token cookie to issue a new access token and rotate the refresh token
+// @Tags         auth
+// @Accept       json
+// @Produce      json
+// @Success      200  {object}  response.ApiResponse{data=object{access_token=string,expires_at=int}}
+// @Failure      401  {object}  response.ApiResponse
+// @Failure      500  {object}  response.ApiResponse
+// @Router       /auth/refresh [post]
 func RefreshTokenHandler(cfg *config.Config, userRepo repository.UserRepository, sessionRepo repository.SessionRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		var req struct {
-			RefreshToken string `json:"refresh_token" binding:"required"`
-		}
-		if err := c.ShouldBindJSON(&req); err != nil {
-			response.ValidationError(c, err.Error(), "")
+		// Read refresh token from cookie
+		refreshToken, err := c.Cookie("refresh_token")
+		if err != nil {
+			response.Unauthorized(c, "Missing refresh token")
 			return
 		}
 
-		// Look up valid session
-		session, err := sessionRepo.GetByRefreshToken(c.Request.Context(), req.RefreshToken)
+		session, err := sessionRepo.GetByRefreshToken(c.Request.Context(), refreshToken)
 		if err != nil {
 			response.Unauthorized(c, "Invalid or expired refresh token")
 			return
 		}
 
-		// Ensure user is still active
 		user, err := userRepo.GetByID(c.Request.Context(), session.UserID)
 		if err != nil || user == nil || !user.IsActive {
 			response.Unauthorized(c, "User account inactive or deleted")
@@ -267,14 +272,30 @@ func RefreshTokenHandler(cfg *config.Config, userRepo repository.UserRepository,
 			RefreshToken: newRefresh,
 			DeviceInfo:   session.DeviceInfo,
 			IPAddress:    session.IPAddress,
-			ExpiresAt:    session.ExpiresAt, // keep same absolute expiry window
+			ExpiresAt:    session.ExpiresAt,
 		}
 		if err := sessionRepo.Create(c.Request.Context(), newSession); err != nil {
 			response.InternalError(c, "Failed to create new session")
 			return
 		}
 
-		// New access token
+		// Set new refresh token cookie
+		maxAge := int(time.Until(newSession.ExpiresAt).Seconds())
+		if maxAge < 0 {
+			maxAge = 0
+		}
+		c.SetCookie(
+			"refresh_token",
+			newRefresh,
+			maxAge,
+			"/auth",
+			"",
+			cfg.SecureCookie,
+			true,
+		)
+		c.SetSameSite(http.SameSiteStrictMode)
+
+		// Generate new access token
 		accessExp := time.Now().Add(time.Duration(cfg.AccessTokenExpiryMin) * time.Minute)
 		accessToken := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 			"user_id":     user.ID.String(),
@@ -285,62 +306,88 @@ func RefreshTokenHandler(cfg *config.Config, userRepo repository.UserRepository,
 		accessTokenString, _ := accessToken.SignedString([]byte(cfg.JWTSecret))
 
 		response.Success(c, "Token refreshed", gin.H{
-			"access_token":  accessTokenString,
-			"refresh_token": newRefresh,
-			"expires_at":    accessExp.Unix(),
+			"access_token": accessTokenString,
+			"expires_at":   accessExp.Unix(),
 		})
 	}
 }
 
-// LogoutHandler invalidates the given refresh token (single session logout).
-// @Summary Logout
-// @Description Revoke the refresh token and end the associated session
-// @Tags auth
-// @Accept json
-// @Produce json
-// @Param request body object{refresh_token=string} true "Refresh token"
-// @Success 200 {object} response.ApiResponse
-// @Failure 400 {object} response.ApiResponse
-// @Router /auth/logout [post]
-func LogoutHandler(sessionRepo repository.SessionRepository) gin.HandlerFunc {
+// LogoutHandler godoc
+// @Summary      Logout
+// @Description  Revokes the refresh token cookie and ends the associated session
+// @Tags         auth
+// @Accept       json
+// @Produce      json
+// @Success      200  {object}  response.ApiResponse
+// @Failure      500  {object}  response.ApiResponse
+// @Router       /auth/logout [post]
+func LogoutHandler(sessionRepo repository.SessionRepository, cfg *config.Config) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		var req struct {
-			RefreshToken string `json:"refresh_token" binding:"required"`
-		}
-		if err := c.ShouldBindJSON(&req); err != nil {
-			response.ValidationError(c, err.Error(), "")
-			return
-		}
-		err := sessionRepo.RevokeSession(c.Request.Context(), req.RefreshToken)
+		refreshToken, err := c.Cookie("refresh_token")
 		if err != nil {
-			response.InternalError(c, "Logout failed")
+			// No cookie present – nothing to do
+			response.Success(c, "Logged out", nil)
 			return
 		}
+
+		_ = sessionRepo.RevokeSession(c.Request.Context(), refreshToken)
+
+		// Clear the cookie by setting max age = -1
+		c.SetCookie(
+			"refresh_token",
+			"",
+			-1,
+			"/auth",
+			"",
+			cfg.SecureCookie,
+			true,
+		)
+		c.SetSameSite(http.SameSiteStrictMode)
+
 		response.Success(c, "Logged out successfully", nil)
 	}
 }
 
-// ForgotPasswordHandler (stub, unchanged)
+// ForgotPasswordHandler godoc
+// @Summary      Request password reset
+// @Description  Sends a password reset link to the user's email (stub)
+// @Tags         auth
+// @Accept       json
+// @Produce      json
+// @Param        request  body      object{email=string}  true  "Email address"
+// @Success      200      {object}  response.ApiResponse
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
+// @Router       /auth/forgot-password [post]
 func ForgotPasswordHandler(userRepo repository.UserRepository, pwdRepo repository.PasswordResetTokenRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		response.Error(c, http.StatusNotImplemented, "Not implemented yet", "NOT_IMPLEMENTED", "Password reset not yet implemented", "")
 	}
 }
 
-// ResetPasswordHandler (stub, unchanged)
+// ResetPasswordHandler godoc
+// @Summary      Reset password
+// @Description  Resets user password using a valid reset token (stub)
+// @Tags         auth
+// @Accept       json
+// @Produce      json
+// @Param        request  body      object{token=string,password=string}  true  "Reset token and new password"
+// @Success      200      {object}  response.ApiResponse
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
+// @Router       /auth/reset-password [post]
 func ResetPasswordHandler(userRepo repository.UserRepository, pwdRepo repository.PasswordResetTokenRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		response.Error(c, http.StatusNotImplemented, "Not implemented yet", "NOT_IMPLEMENTED", "Password reset not yet implemented", "")
 	}
 }
 
-// --- Helpers ---
+// ------- Helpers -------
 
 func generateRefreshToken() string {
 	b := make([]byte, 32)
 	_, err := rand.Read(b)
 	if err != nil {
-		// Fallback to a UUID if random fails (better than panic)
 		return uuid.New().String()
 	}
 	return hex.EncodeToString(b)
