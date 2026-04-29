@@ -71,6 +71,7 @@ func main() {
 	scanEventRepo := repository.NewScanEventRepository(db)
 	auditLogRepo := repository.NewAuditLogRepository(db)
 	passwordResetRepo := repository.NewPasswordResetTokenRepository(db)
+	sessionRepo := repository.NewSessionRepository(db) // <-- new
 
 	// 4. Setup Gin router
 	router := gin.Default()
@@ -114,7 +115,11 @@ func main() {
 	authGroup := router.Group("/auth")
 	{
 		authGroup.POST("/register", handlers.RegisterHandler(userRepo, accountRepo))
-		authGroup.POST("/login", handlers.LoginHandler(cfg, userRepo, accountRepo))
+		// Updated: now accepts sessionRepo as fourth argument
+		authGroup.POST("/login", handlers.LoginHandler(cfg, userRepo, accountRepo, sessionRepo))
+		// New: refresh and logout
+		authGroup.POST("/refresh", handlers.RefreshTokenHandler(cfg, userRepo, sessionRepo))
+		authGroup.POST("/logout", handlers.LogoutHandler(sessionRepo))
 		authGroup.POST("/forgot-password", handlers.ForgotPasswordHandler(userRepo, passwordResetRepo))
 		authGroup.POST("/reset-password", handlers.ResetPasswordHandler(userRepo, passwordResetRepo))
 	}
