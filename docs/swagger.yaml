@@ -1,14 +1,5 @@
 basePath: /
 definitions:
-  handlers.AuthResponse:
-    properties:
-      expires_at:
-        type: integer
-      token:
-        type: string
-      user:
-        $ref: '#/definitions/handlers.UserResponse'
-    type: object
   handlers.LoginRequest:
     properties:
       email:
@@ -1388,7 +1379,7 @@ paths:
       consumes:
       - application/json
       description: Creates a user with a specified role and an associated email/password
-        account
+        account.
       parameters:
       - description: User details
         in: body
@@ -2245,7 +2236,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Authenticate user and return a JWT token
+      description: Authenticate user and return an access token + set refresh token
+        as HttpOnly cookie
       parameters:
       - description: Login credentials
         in: body
@@ -2263,7 +2255,14 @@ paths:
             - $ref: '#/definitions/response.ApiResponse'
             - properties:
                 data:
-                  $ref: '#/definitions/handlers.AuthResponse'
+                  properties:
+                    access_token:
+                      type: string
+                    expires_at:
+                      type: integer
+                    user:
+                      $ref: '#/definitions/handlers.UserResponse'
+                  type: object
               type: object
         "400":
           description: Bad Request
@@ -2278,6 +2277,59 @@ paths:
           schema:
             $ref: '#/definitions/response.ApiResponse'
       summary: Login
+      tags:
+      - auth
+  /auth/logout:
+    post:
+      consumes:
+      - application/json
+      description: Revokes the refresh token cookie and ends the associated session
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.ApiResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.ApiResponse'
+      summary: Logout
+      tags:
+      - auth
+  /auth/refresh:
+    post:
+      consumes:
+      - application/json
+      description: Uses the refresh token cookie to issue a new access token and rotate
+        the refresh token
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ApiResponse'
+            - properties:
+                data:
+                  properties:
+                    access_token:
+                      type: string
+                    expires_at:
+                      type: integer
+                  type: object
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.ApiResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.ApiResponse'
+      summary: Refresh tokens
       tags:
       - auth
   /auth/register:
