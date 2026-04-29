@@ -123,4 +123,4 @@ func GetAuditLogHandler(auditRepo repository.AuditLogRepository) gin.HandlerFunc
 		}
 		response.Success(c, "Audit log fetched", log)
 	}
-}
+} 
