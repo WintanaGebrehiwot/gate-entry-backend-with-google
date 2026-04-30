@@ -11,6 +11,7 @@ import (
 	"gate_entry/internal/middleware"
 	"gate_entry/internal/repository"
 	"gate_entry/internal/response"
+	"gate_entry/types"
 
 	// Swagger
 	_ "gate_entry/docs"
@@ -72,6 +73,7 @@ func main() {
 	auditLogRepo := repository.NewAuditLogRepository(db)
 	passwordResetRepo := repository.NewPasswordResetTokenRepository(db)
 	sessionRepo := repository.NewSessionRepository(db)
+	scheduleRepo := repository.NewScheduleRepository(db) // NEW
 
 	// 4. Setup Gin router
 	router := gin.Default()
@@ -114,7 +116,8 @@ func main() {
 	// 5. Public routes (no authentication)
 	authGroup := router.Group("/auth")
 	{
-		authGroup.POST("/register", handlers.RegisterHandler(userRepo, accountRepo))
+		// Updated: RegisterHandler now needs visitorRepo for cross‑table validation
+		authGroup.POST("/register", handlers.RegisterHandler(userRepo, accountRepo, visitorRepo))
 		authGroup.POST("/login", handlers.LoginHandler(cfg, userRepo, accountRepo, sessionRepo))
 		authGroup.POST("/refresh", handlers.RefreshTokenHandler(cfg, userRepo, sessionRepo))
 		authGroup.POST("/logout", handlers.LogoutHandler(sessionRepo))
@@ -134,12 +137,17 @@ func main() {
 
 		// ---------- User Management (admin only) ----------
 		protected.GET("/users", middleware.RequireRole("admin"), handlers.ListUsersHandler(userRepo))
-		protected.POST("/users", middleware.RequireRole("admin"), handlers.CreateUserHandler(userRepo, accountRepo))
+		// Updated: CreateUserHandler now accepts visitorRepo for cross‑table uniqueness
+		protected.POST("/users", middleware.RequireRole("admin"), handlers.CreateUserHandler(userRepo, accountRepo, visitorRepo))
 		protected.GET("/users/:id", middleware.RequireRole("admin"), handlers.GetUserHandler(userRepo))
 		protected.PUT("/users/:id", middleware.RequireRole("admin"), handlers.UpdateUserHandler(userRepo))
 		protected.PATCH("/users/:id", middleware.RequireRole("admin"), handlers.PatchUserHandler(userRepo))
 		protected.POST("/users/:id/promote", middleware.RequireRole("admin"), handlers.PromoteUserHandler(userRepo, auditLogRepo))
 		protected.POST("/users/:id/deactivate", middleware.RequireRole("admin"), handlers.DeactivateUserHandler(userRepo, auditLogRepo))
+
+		// ---------- Permissions Management ----------
+		protected.GET("/users/:id/permissions", middleware.RequirePermission(types.PermManageUsers), handlers.GetUserPermissionsHandler(userRepo))
+		protected.PUT("/users/:id/permissions", middleware.RequireRole("admin"), handlers.UpdateUserPermissionsHandler(userRepo)) // Admin access; internally checks super admin
 
 		// ---------- Gates ----------
 		protected.GET("/gates", handlers.ListGatesHandler(gateRepo))
@@ -165,10 +173,11 @@ func main() {
 		visitorGroup.Use(middleware.RequireRole("guard", "admin"))
 		{
 			visitorGroup.GET("", handlers.ListVisitorsHandler(visitorRepo))
-			visitorGroup.POST("", handlers.CreateVisitorHandler(visitorRepo))
+			// Updated: handlers take userRepo for cross‑table uniqueness validation
+			visitorGroup.POST("", handlers.CreateVisitorHandler(visitorRepo, userRepo))
 			visitorGroup.GET("/:id", handlers.GetVisitorHandler(visitorRepo))
-			visitorGroup.PUT("/:id", handlers.UpdateVisitorHandler(visitorRepo))
-			visitorGroup.PATCH("/:id", handlers.PatchVisitorHandler(visitorRepo))
+			visitorGroup.PUT("/:id", handlers.UpdateVisitorHandler(visitorRepo, userRepo))
+			visitorGroup.PATCH("/:id", handlers.PatchVisitorHandler(visitorRepo, userRepo))
 			visitorGroup.POST("/:id/blacklist", middleware.RequireRole("admin", "security_manager"), handlers.BlacklistVisitorHandler(visitorRepo, auditLogRepo))
 		}
 
@@ -196,6 +205,19 @@ func main() {
 		// ---------- Audit Logs (admin only) ----------
 		protected.GET("/audit-logs", middleware.RequireRole("admin"), handlers.ListAuditLogsHandler(auditLogRepo))
 		protected.GET("/audit-logs/:id", middleware.RequireRole("admin"), handlers.GetAuditLogHandler(auditLogRepo))
+
+		// ---------- Schedules ----------
+		scheduleGroup := protected.Group("/schedules")
+		scheduleGroup.Use(middleware.RequirePermission(types.PermManageSchedules))
+		{
+			scheduleGroup.GET("", handlers.ListSchedulesHandler(scheduleRepo))
+			scheduleGroup.POST("", handlers.CreateScheduleHandler(scheduleRepo, userRepo, gateRepo))
+			scheduleGroup.GET("/:id", handlers.GetScheduleHandler(scheduleRepo))
+			scheduleGroup.PATCH("/:id", handlers.UpdateScheduleHandler(scheduleRepo))
+			scheduleGroup.DELETE("/:id", handlers.DeleteScheduleHandler(scheduleRepo))
+		}
+		// Guards can see their own schedules
+		protected.GET("/guards/me/schedules", middleware.RequireRole("guard"), handlers.GetMySchedulesHandler(scheduleRepo))
 	}
 
 	// 7. Start server

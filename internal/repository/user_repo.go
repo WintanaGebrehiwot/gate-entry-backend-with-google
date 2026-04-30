@@ -134,3 +134,14 @@ func (r *userRepo) UpdateFields(ctx context.Context, id uuid.UUID, fields map[st
 		Where("id = ?", id).
 		Updates(fields).Error
 }
+
+func (r *userRepo) GetByNationalID(ctx context.Context, nationalID string) (*models.User, error) {
+	var user models.User
+	err := r.db.WithContext(ctx).
+		Where("national_id = ?", nationalID).
+		First(&user).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	return &user, err
+}

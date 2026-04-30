@@ -97,3 +97,36 @@ func (r *visitorRepo) UpdateFields(ctx context.Context, id uuid.UUID, fields map
 		Where("id = ?", id).
 		Updates(fields).Error
 }
+
+func (r *visitorRepo) GetByEmail(ctx context.Context, email string) (*models.Visitor, error) {
+	var visitor models.Visitor
+	err := r.db.WithContext(ctx).
+		Where("email = ?", email).
+		First(&visitor).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	return &visitor, err
+}
+
+func (r *visitorRepo) GetByNationalID(ctx context.Context, nationalID string) (*models.Visitor, error) {
+	var visitor models.Visitor
+	err := r.db.WithContext(ctx).
+		Where("national_id = ?", nationalID).
+		First(&visitor).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	return &visitor, err
+}
+
+func (r *visitorRepo) GetByPhoneNumber(ctx context.Context, phone string) (*models.Visitor, error) {
+	var visitor models.Visitor
+	err := r.db.WithContext(ctx).
+		Where("phone_number = ?", phone).
+		First(&visitor).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	return &visitor, err
+}

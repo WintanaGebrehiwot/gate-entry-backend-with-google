@@ -1600,7 +1600,7 @@ const docTemplate = `{
                                         "data": {
                                             "type": "array",
                                             "items": {
-                                                "$ref": "#/definitions/handlers.UserResponse"
+                                                "$ref": "#/definitions/types.UserResponse"
                                             }
                                         }
                                     }
@@ -1622,7 +1622,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Creates a user with a specified role and an associated email/password account.",
+                "description": "Creates a user with a specified role and an email/password account.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1640,27 +1640,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "type": "object",
-                            "properties": {
-                                "email": {
-                                    "type": "string"
-                                },
-                                "employee_id": {
-                                    "type": "string"
-                                },
-                                "full_name": {
-                                    "type": "string"
-                                },
-                                "password": {
-                                    "type": "string"
-                                },
-                                "phone_number": {
-                                    "type": "string"
-                                },
-                                "role": {
-                                    "type": "string"
-                                }
-                            }
+                            "$ref": "#/definitions/types.CreateUserRequest"
                         }
                     }
                 ],
@@ -1676,7 +1656,7 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/handlers.UserResponse"
+                                            "$ref": "#/definitions/types.UserResponse"
                                         }
                                     }
                                 }
@@ -1731,7 +1711,7 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/handlers.UserResponse"
+                                            "$ref": "#/definitions/types.UserResponse"
                                         }
                                     }
                                 }
@@ -1792,7 +1772,7 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/handlers.UserResponse"
+                                            "$ref": "#/definitions/types.UserResponse"
                                         }
                                     }
                                 }
@@ -1872,7 +1852,7 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/handlers.UserResponse"
+                                            "$ref": "#/definitions/types.UserResponse"
                                         }
                                     }
                                 }
@@ -1980,7 +1960,7 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/handlers.UserResponse"
+                                            "$ref": "#/definitions/types.UserResponse"
                                         }
                                     }
                                 }
@@ -2047,7 +2027,7 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/handlers.UserResponse"
+                                            "$ref": "#/definitions/types.UserResponse"
                                         }
                                     }
                                 }
@@ -2114,7 +2094,7 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/handlers.UserResponse"
+                                            "$ref": "#/definitions/types.UserResponse"
                                         }
                                     }
                                 }
@@ -2189,7 +2169,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Promotes or changes the role of a user (e.g., employee to admin)",
+                "description": "Promotes or changes the role of a user; validates the new role is allowed.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2235,7 +2215,7 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/handlers.UserResponse"
+                                            "$ref": "#/definitions/types.UserResponse"
                                         }
                                     }
                                 }
@@ -2347,7 +2327,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/models.Visitor"
+                            "$ref": "#/definitions/types.CreateVisitorRequest"
                         }
                     }
                 ],
@@ -2372,6 +2352,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/response.ApiResponse"
                         }
@@ -2505,6 +2491,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/response.ApiResponse"
                         }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResponse"
+                        }
                     }
                 }
             },
@@ -2534,7 +2526,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Fields to update (e.g., full_name, phone_number, email, company_name, id_card_number)",
+                        "description": "Fields to update (e.g., full_name, phone_number, email, company_name, id_card_number, national_id)",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2570,6 +2562,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/response.ApiResponse"
                         }
@@ -3054,7 +3052,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/handlers.LoginRequest"
+                            "$ref": "#/definitions/types.LoginRequest"
                         }
                     }
                 ],
@@ -3082,7 +3080,7 @@ const docTemplate = `{
                                                     "type": "string"
                                                 },
                                                 "user": {
-                                                    "$ref": "#/definitions/handlers.UserResponse"
+                                                    "$ref": "#/definitions/types.UserResponse"
                                                 }
                                             }
                                         }
@@ -3183,7 +3181,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/handlers.RefreshRequest"
+                            "$ref": "#/definitions/types.RefreshRequest"
                         }
                     }
                 ],
@@ -3240,7 +3238,7 @@ const docTemplate = `{
         },
         "/auth/register": {
             "post": {
-                "description": "Creates a user account with role \"employee\" and an email/password account",
+                "description": "Creates a user account with role \"employee\" and an email/password account.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3258,7 +3256,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/handlers.RegisterRequest"
+                            "$ref": "#/definitions/types.RegisterRequest"
                         }
                     }
                 ],
@@ -3274,7 +3272,7 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/handlers.UserResponse"
+                                            "$ref": "#/definitions/types.UserResponse"
                                         }
                                     }
                                 }
@@ -3379,59 +3377,6 @@ const docTemplate = `{
         }
     },
     "definitions": {
-        "handlers.LoginRequest": {
-            "type": "object",
-            "required": [
-                "email",
-                "password"
-            ],
-            "properties": {
-                "email": {
-                    "type": "string"
-                },
-                "password": {
-                    "type": "string"
-                }
-            }
-        },
-        "handlers.RefreshRequest": {
-            "type": "object",
-            "required": [
-                "refresh_token"
-            ],
-            "properties": {
-                "refresh_token": {
-                    "type": "string"
-                }
-            }
-        },
-        "handlers.RegisterRequest": {
-            "type": "object",
-            "required": [
-                "email",
-                "employee_id",
-                "full_name",
-                "password"
-            ],
-            "properties": {
-                "email": {
-                    "type": "string"
-                },
-                "employee_id": {
-                    "type": "string"
-                },
-                "full_name": {
-                    "type": "string"
-                },
-                "password": {
-                    "type": "string",
-                    "minLength": 6
-                },
-                "phone_number": {
-                    "type": "string"
-                }
-            }
-        },
         "handlers.ScanRequest": {
             "type": "object",
             "required": [
@@ -3443,26 +3388,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "gate_id": {
-                    "type": "string"
-                }
-            }
-        },
-        "handlers.UserResponse": {
-            "type": "object",
-            "properties": {
-                "email": {
-                    "type": "string"
-                },
-                "employee_id": {
-                    "type": "string"
-                },
-                "full_name": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "role": {
                     "type": "string"
                 }
             }
@@ -3666,6 +3591,12 @@ const docTemplate = `{
                         "$ref": "#/definitions/models.ScanEvent"
                     }
                 },
+                "schedules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.Schedule"
+                    }
+                },
                 "updatedAt": {
                     "type": "string"
                 },
@@ -3762,6 +3693,52 @@ const docTemplate = `{
                 }
             }
         },
+        "models.Schedule": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "createdBy": {
+                    "type": "string"
+                },
+                "creator": {
+                    "$ref": "#/definitions/models.User"
+                },
+                "endTime": {
+                    "type": "string"
+                },
+                "gate": {
+                    "$ref": "#/definitions/models.Gate"
+                },
+                "gateID": {
+                    "type": "string"
+                },
+                "guard": {
+                    "description": "Relations",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.User"
+                        }
+                    ]
+                },
+                "guardID": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "startTime": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "updatedAt": {
+                    "type": "string"
+                }
+            }
+        },
         "models.User": {
             "type": "object",
             "properties": {
@@ -3800,6 +3777,12 @@ const docTemplate = `{
                 "createdByUser": {
                     "$ref": "#/definitions/models.User"
                 },
+                "createdSchedules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.Schedule"
+                    }
+                },
                 "devices": {
                     "description": "polymorphic: owner_id may point to user or visitor",
                     "type": "array",
@@ -3825,6 +3808,12 @@ const docTemplate = `{
                 "isActive": {
                     "type": "boolean"
                 },
+                "isSuperAdmin": {
+                    "type": "boolean"
+                },
+                "nationalID": {
+                    "type": "string"
+                },
                 "passwordResetTokens": {
                     "type": "array",
                     "items": {
@@ -3847,6 +3836,12 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/models.ScanEvent"
+                    }
+                },
+                "schedules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.Schedule"
                     }
                 },
                 "updatedAt": {
@@ -3928,6 +3923,9 @@ const docTemplate = `{
                 "isBlacklisted": {
                     "type": "boolean"
                 },
+                "nationalID": {
+                    "type": "string"
+                },
                 "phoneNumber": {
                     "type": "string"
                 },
@@ -4005,6 +4003,154 @@ const docTemplate = `{
                 },
                 "totalPages": {
                     "type": "integer"
+                }
+            }
+        },
+        "types.CreateUserRequest": {
+            "type": "object",
+            "required": [
+                "email",
+                "employee_id",
+                "full_name"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string"
+                },
+                "employee_id": {
+                    "type": "string"
+                },
+                "full_name": {
+                    "type": "string"
+                },
+                "national_id": {
+                    "type": "string"
+                },
+                "password": {
+                    "description": "optional, default Hello@123456",
+                    "type": "string"
+                },
+                "phone_number": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.CreateVisitorRequest": {
+            "type": "object",
+            "required": [
+                "full_name"
+            ],
+            "properties": {
+                "company_name": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "full_name": {
+                    "type": "string"
+                },
+                "id_card_number": {
+                    "type": "string"
+                },
+                "national_id": {
+                    "type": "string"
+                },
+                "phone_number": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.LoginRequest": {
+            "type": "object",
+            "required": [
+                "email",
+                "password"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string"
+                },
+                "password": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.RefreshRequest": {
+            "type": "object",
+            "required": [
+                "refresh_token"
+            ],
+            "properties": {
+                "refresh_token": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.RegisterRequest": {
+            "type": "object",
+            "required": [
+                "email",
+                "employee_id",
+                "full_name",
+                "password"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string"
+                },
+                "employee_id": {
+                    "type": "string"
+                },
+                "full_name": {
+                    "type": "string"
+                },
+                "national_id": {
+                    "description": "optional",
+                    "type": "string"
+                },
+                "password": {
+                    "type": "string",
+                    "minLength": 6
+                },
+                "phone_number": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.UserResponse": {
+            "type": "object",
+            "properties": {
+                "email": {
+                    "type": "string"
+                },
+                "employee_id": {
+                    "type": "string"
+                },
+                "full_name": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "is_super_admin": {
+                    "type": "boolean"
+                },
+                "national_id": {
+                    "type": "string"
+                },
+                "permissions": {
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "phone_number": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
                 }
             }
         }
