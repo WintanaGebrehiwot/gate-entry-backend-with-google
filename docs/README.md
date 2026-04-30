@@ -114,7 +114,6 @@ The backend uses:
 - `PORT`
 - `ACCESS_TOKEN_EXPIRY_MIN` (default: 15 minutes)
 - `REFRESH_TOKEN_EXPIRY_DAY` (default: 30 days)
-- `SECURE_COOKIE` (set to `true` in production to enforce HTTPS on cookies)
 
 These are already configured in `docker-compose.yml`. You can override them in a `.env` file if needed.
 
@@ -124,37 +123,59 @@ These are already configured in `docker-compose.yml`. You can override them in a
 
 The backend uses a **two‑token** system:
 
-- **Access token** (short‑lived, 15 minutes) – returned in the JSON body.
-- **Refresh token** (long‑lived, 30 days) – stored securely as an **HttpOnly cookie**.
+- **Access token** – short‑lived (default 15 minutes).
+- **Refresh token** – long‑lived (default 30 days).
 
-### For web clients (browser)
+Both tokens are returned in the **JSON response body** of the login request.
+
+### For all clients (web, mobile, API)
 
 1. **Login**  
-   `POST /auth/login` with credentials.
-   - Response body: `{ "access_token": "...", "user": {...}, "expires_at": ... }`
-   - The `refresh_token` is **automatically** set as a cookie by the server. You do **not** need to store or handle it manually.
+   `POST /auth/login` with credentials.  
+   Response example:
+   ```json
+   {
+     "success": true,
+     "message": "Login successful",
+     "data": {
+       "access_token": "...",
+       "refresh_token": "...",
+       "user": { ... },
+       "expires_at": 1714501234
+     }
+   }
+   ```
+   - Store the `access_token` **in memory** (never in localStorage / cookies).
+   - Store the `refresh_token` **securely**:
+     - **Mobile apps** – use the platform’s secure storage (Android Keystore, iOS Keychain).
+     - **Web / SPA** – keep it in memory alongside the access token, or in a `localStorage` if absolutely necessary (though in‑memory is preferred for security).
 
 2. **Access protected endpoints**  
    Send the `access_token` in the `Authorization` header:  
    `Authorization: Bearer <access_token>`
 
 3. **Refresh the access token**  
-   When the access token expires, call `POST /auth/refresh`.  
-   - The browser will send the `refresh_token` cookie automatically.
-   - The response contains a **new** `access_token`.  
-   - The refresh token cookie is also rotated automatically (increased security).
+   When the access token expires, call `POST /auth/refresh` with the refresh token in the body:
+   ```json
+   {
+     "refresh_token": "your_refresh_token"
+   }
+   ```
+   The server will:
+   - Invalidate the old refresh token (rotation).
+   - Return a **new** `access_token` **and** a **new** `refresh_token`.
+   - You must **replace** both tokens in your storage with the new ones.
+
+   > The old refresh token becomes invalid immediately after rotation.
 
 4. **Logout**  
-   Call `POST /auth/logout`.  
-   - The server will invalidate the refresh token and clear the cookie.
-
-> 💡 **Why HttpOnly cookies?**  
-> The refresh token is never accessible to JavaScript, which protects it from XSS attacks.  
-> The cookie is scoped to `SameSite=Strict` and only sent to `/auth` endpoints, so CSRF is not a risk.
-
-### For mobile / API clients (non‑browser)
-
-Mobile apps should store the `refresh_token` (received as a cookie in the login response) securely, and send it back as a cookie header in subsequent `/auth/refresh` and `/auth/logout` requests.
+   Call `POST /auth/logout` with the refresh token in the body:
+   ```json
+   {
+     "refresh_token": "your_refresh_token"
+   }
+   ```
+   The server will revoke that refresh token permanently.
 
 ---
 
@@ -163,8 +184,8 @@ Mobile apps should store the `refresh_token` (received as a cookie in the login 
 - The backend is treated as a **black box** – you only interact via its API.
 - Make sure the backend is running before starting frontend development.
 - API base URL: `http://localhost:8080`
-- **Never store the access token in cookies or localStorage** – keep it in memory only (e.g., a variable in your state management). The refresh token is already handled by the browser.
-- If your frontend runs on a different domain than `localhost:8080`, you may need to adjust CORS settings and the cookie’s `SameSite` attribute.
+- **Never store the access token in cookies or localStorage** – keep it in memory only (e.g., a variable in state management). The refresh token may be stored securely (e.g., `localStorage` for SPAs, secure storage for mobile) but be aware of XSS risks in SPAs.
+- The refresh token is **rotated every time** you refresh the access token – always store the new one.
 
 ---
 
@@ -249,11 +270,9 @@ Some endpoints require authentication.
 
 To access protected APIs:
 
-1. Use the **Login API** to obtain an access token.
-2. The response will contain the `access_token`.  
-   (The `refresh_token` is automatically set as a cookie – you don’t need to copy it.)
-3. Open Swagger UI and click the **Authorize** button (top-right corner).
-4. Paste the token using the format below:
+1. Use the **Login API** to obtain an access token (and a refresh token, which you keep for later refreshing).
+2. Open Swagger UI and click the **Authorize** button (top-right corner).
+3. Paste the `access_token` using the format below:
 
    ```
    Bearer <access_token>
@@ -261,9 +280,9 @@ To access protected APIs:
 
    > ⚠️ Important: Include a space between `Bearer` and the token.
 
-5. Click **Authorize**.
-6. You can now test authenticated endpoints.  
-   *(For endpoints like `/auth/refresh` and `/auth/logout`, the cookie is used automatically – Swagger may require you to manually include it if testing via the UI.)*
+4. Click **Authorize**.
+5. You can now test authenticated endpoints.  
+   *To test `/auth/refresh` or `/auth/logout`, you must manually copy the `refresh_token` from the login response and put it into the request body.*
 
 ---
 
@@ -271,14 +290,18 @@ To access protected APIs:
 
 ### Token Returned from Login API
 
-```
-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.exampleToken123
+```json
+{
+  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "refresh_token": "a1b2c3d4e5f6...",
+  ...
+}
 ```
 
 ### Value to Paste in Swagger Authorize Field
 
 ```
-Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.exampleToken123
+Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 ```
 
 ---
@@ -344,11 +367,11 @@ Hello@123456
 |----------|--------|-------------|
 | `/health` | GET | Health check |
 | `/auth/register` | POST | Self‑registration |
-| `/auth/login` | POST | Login (returns access token, sets refresh cookie) |
+| `/auth/login` | POST | Login (returns access & refresh tokens) |
+| `/auth/refresh` | POST | Refresh access & refresh tokens (requires refresh token in body) |
+| `/auth/logout` | POST | Logout (revokes the provided refresh token) |
 | `/auth/forgot-password` | POST | Request password reset (stub) |
 | `/auth/reset-password` | POST | Reset password (stub) |
-| `/auth/refresh` | POST | Refresh access token (cookie required) |
-| `/auth/logout` | POST | Logout (cookie required) |
 
 ---
 
@@ -449,9 +472,10 @@ Guards manage visitors, visits, and process scans.
 Happy coding!
 ```
 
-**Summary of changes:**
-- Added `ACCESS_TOKEN_EXPIRY_MIN`, `REFRESH_TOKEN_EXPIRY_DAY`, and `SECURE_COOKIE` to environment variables.
-- New **“Authentication – Important for Frontend”** section explaining the two‑token flow and the HttpOnly cookie.
-- Updated Swagger UI instructions to mention that the refresh token is handled automatically.
-- Added `/auth/refresh` and `/auth/logout` to the **Public Endpoints** table.
-- Adjusted the permission matrix titles to include the new endpoints.
+**Key changes:**
+- Removed `SECURE_COOKIE` from environment variables.
+- Rewrote **Authentication** section to reflect JSON body for refresh tokens, no cookies.
+- Updated **Notes for Frontend Team** accordingly.
+- Adjusted **Public Endpoints** table descriptions (removed "cookie required" phrasing).
+- Fixed Swagger UI instructions to mention manual refresh token input.
+- Removed references to HttpOnly, SameSite, and cookie clearing.

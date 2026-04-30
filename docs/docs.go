@@ -3036,7 +3036,7 @@ const docTemplate = `{
         },
         "/auth/login": {
             "post": {
-                "description": "Authenticate user and return an access token + set refresh token as HttpOnly cookie",
+                "description": "Authenticate user and return an access token and refresh token",
                 "consumes": [
                     "application/json"
                 ],
@@ -3078,6 +3078,9 @@ const docTemplate = `{
                                                 "expires_at": {
                                                     "type": "integer"
                                                 },
+                                                "refresh_token": {
+                                                    "type": "string"
+                                                },
                                                 "user": {
                                                     "$ref": "#/definitions/handlers.UserResponse"
                                                 }
@@ -3111,7 +3114,7 @@ const docTemplate = `{
         },
         "/auth/logout": {
             "post": {
-                "description": "Revokes the refresh token cookie and ends the associated session",
+                "description": "Revokes the provided refresh token and ends the associated session",
                 "consumes": [
                     "application/json"
                 ],
@@ -3122,9 +3125,31 @@ const docTemplate = `{
                     "auth"
                 ],
                 "summary": "Logout",
+                "parameters": [
+                    {
+                        "description": "Refresh token to revoke",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "refresh_token": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
                         "schema": {
                             "$ref": "#/definitions/response.ApiResponse"
                         }
@@ -3140,7 +3165,7 @@ const docTemplate = `{
         },
         "/auth/refresh": {
             "post": {
-                "description": "Uses the refresh token cookie to issue a new access token and rotate the refresh token",
+                "description": "Uses a valid refresh token to obtain a new access token and rotated refresh token",
                 "consumes": [
                     "application/json"
                 ],
@@ -3151,6 +3176,17 @@ const docTemplate = `{
                     "auth"
                 ],
                 "summary": "Refresh tokens",
+                "parameters": [
+                    {
+                        "description": "Refresh token",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.RefreshRequest"
+                        }
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -3170,12 +3206,21 @@ const docTemplate = `{
                                                 },
                                                 "expires_at": {
                                                     "type": "integer"
+                                                },
+                                                "refresh_token": {
+                                                    "type": "string"
                                                 }
                                             }
                                         }
                                     }
                                 }
                             ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResponse"
                         }
                     },
                     "401": {
@@ -3345,6 +3390,17 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "password": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.RefreshRequest": {
+            "type": "object",
+            "required": [
+                "refresh_token"
+            ],
+            "properties": {
+                "refresh_token": {
                     "type": "string"
                 }
             }

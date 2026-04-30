@@ -40,6 +40,11 @@ type UserResponse struct {
 	EmployeeID string    `json:"employee_id"`
 }
 
+// RefreshRequest is the expected body for refreshing tokens
+type RefreshRequest struct {
+	RefreshToken string `json:"refresh_token" binding:"required"`
+}
+
 // ------- Handlers -------
 
 // RegisterHandler godoc
@@ -107,7 +112,7 @@ func RegisterHandler(userRepo repository.UserRepository, accountRepo repository.
 			return
 		}
 
-		// Create account
+		// Create email account
 		account := &models.Account{
 			UserID:         user.ID,
 			Provider:       "email",
@@ -132,12 +137,12 @@ func RegisterHandler(userRepo repository.UserRepository, accountRepo repository.
 
 // LoginHandler godoc
 // @Summary      Login
-// @Description  Authenticate user and return an access token + set refresh token as HttpOnly cookie
+// @Description  Authenticate user and return an access token and refresh token
 // @Tags         auth
 // @Accept       json
 // @Produce      json
 // @Param        request  body      LoginRequest  true  "Login credentials"
-// @Success      200      {object}  response.ApiResponse{data=object{access_token=string,user=UserResponse,expires_at=int}}
+// @Success      200      {object}  response.ApiResponse{data=object{access_token=string,refresh_token=string,user=UserResponse,expires_at=int}}
 // @Failure      400      {object}  response.ApiResponse
 // @Failure      401      {object}  response.ApiResponse
 // @Failure      500      {object}  response.ApiResponse
@@ -202,21 +207,9 @@ func LoginHandler(cfg *config.Config, userRepo repository.UserRepository, accoun
 			return
 		}
 
-		// --- Set refresh token cookie ---
-		maxAge := cfg.RefreshTokenExpiryDay * 86400
-		c.SetCookie(
-			"refresh_token",
-			refreshToken,
-			maxAge,
-			"/auth",
-			"",
-			cfg.SecureCookie,
-			true,
-		)
-		c.SetSameSite(http.SameSiteStrictMode)
-
 		response.Success(c, "Login successful", gin.H{
-			"access_token": accessTokenString,
+			"access_token":  accessTokenString,
+			"refresh_token": refreshToken,
 			"user": UserResponse{
 				ID:         user.ID,
 				FullName:   user.FullName,
@@ -231,29 +224,32 @@ func LoginHandler(cfg *config.Config, userRepo repository.UserRepository, accoun
 
 // RefreshTokenHandler godoc
 // @Summary      Refresh tokens
-// @Description  Uses the refresh token cookie to issue a new access token and rotate the refresh token
+// @Description  Uses a valid refresh token to obtain a new access token and rotated refresh token
 // @Tags         auth
 // @Accept       json
 // @Produce      json
-// @Success      200  {object}  response.ApiResponse{data=object{access_token=string,expires_at=int}}
-// @Failure      401  {object}  response.ApiResponse
-// @Failure      500  {object}  response.ApiResponse
+// @Param        request  body      RefreshRequest  true  "Refresh token"
+// @Success      200      {object}  response.ApiResponse{data=object{access_token=string,refresh_token=string,expires_at=int}}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      401      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
 // @Router       /auth/refresh [post]
 func RefreshTokenHandler(cfg *config.Config, userRepo repository.UserRepository, sessionRepo repository.SessionRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// Read refresh token from cookie
-		refreshToken, err := c.Cookie("refresh_token")
-		if err != nil {
-			response.Unauthorized(c, "Missing refresh token")
+		var req RefreshRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			response.ValidationError(c, err.Error(), "")
 			return
 		}
 
-		session, err := sessionRepo.GetByRefreshToken(c.Request.Context(), refreshToken)
+		// Look up valid session
+		session, err := sessionRepo.GetByRefreshToken(c.Request.Context(), req.RefreshToken)
 		if err != nil {
 			response.Unauthorized(c, "Invalid or expired refresh token")
 			return
 		}
 
+		// Verify user still active
 		user, err := userRepo.GetByID(c.Request.Context(), session.UserID)
 		if err != nil || user == nil || !user.IsActive {
 			response.Unauthorized(c, "User account inactive or deleted")
@@ -272,28 +268,12 @@ func RefreshTokenHandler(cfg *config.Config, userRepo repository.UserRepository,
 			RefreshToken: newRefresh,
 			DeviceInfo:   session.DeviceInfo,
 			IPAddress:    session.IPAddress,
-			ExpiresAt:    session.ExpiresAt,
+			ExpiresAt:    session.ExpiresAt, // keep same absolute expiry
 		}
 		if err := sessionRepo.Create(c.Request.Context(), newSession); err != nil {
 			response.InternalError(c, "Failed to create new session")
 			return
 		}
-
-		// Set new refresh token cookie
-		maxAge := int(time.Until(newSession.ExpiresAt).Seconds())
-		if maxAge < 0 {
-			maxAge = 0
-		}
-		c.SetCookie(
-			"refresh_token",
-			newRefresh,
-			maxAge,
-			"/auth",
-			"",
-			cfg.SecureCookie,
-			true,
-		)
-		c.SetSameSite(http.SameSiteStrictMode)
 
 		// Generate new access token
 		accessExp := time.Now().Add(time.Duration(cfg.AccessTokenExpiryMin) * time.Minute)
@@ -306,43 +286,39 @@ func RefreshTokenHandler(cfg *config.Config, userRepo repository.UserRepository,
 		accessTokenString, _ := accessToken.SignedString([]byte(cfg.JWTSecret))
 
 		response.Success(c, "Token refreshed", gin.H{
-			"access_token": accessTokenString,
-			"expires_at":   accessExp.Unix(),
+			"access_token":  accessTokenString,
+			"refresh_token": newRefresh,
+			"expires_at":    accessExp.Unix(),
 		})
 	}
 }
 
 // LogoutHandler godoc
 // @Summary      Logout
-// @Description  Revokes the refresh token cookie and ends the associated session
+// @Description  Revokes the provided refresh token and ends the associated session
 // @Tags         auth
 // @Accept       json
 // @Produce      json
-// @Success      200  {object}  response.ApiResponse
-// @Failure      500  {object}  response.ApiResponse
+// @Param        request  body      object{refresh_token=string}  true  "Refresh token to revoke"
+// @Success      200      {object}  response.ApiResponse
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
 // @Router       /auth/logout [post]
-func LogoutHandler(sessionRepo repository.SessionRepository, cfg *config.Config) gin.HandlerFunc {
+func LogoutHandler(sessionRepo repository.SessionRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		refreshToken, err := c.Cookie("refresh_token")
-		if err != nil {
-			// No cookie present – nothing to do
-			response.Success(c, "Logged out", nil)
+		var req struct {
+			RefreshToken string `json:"refresh_token" binding:"required"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			response.ValidationError(c, err.Error(), "")
 			return
 		}
 
-		_ = sessionRepo.RevokeSession(c.Request.Context(), refreshToken)
-
-		// Clear the cookie by setting max age = -1
-		c.SetCookie(
-			"refresh_token",
-			"",
-			-1,
-			"/auth",
-			"",
-			cfg.SecureCookie,
-			true,
-		)
-		c.SetSameSite(http.SameSiteStrictMode)
+		err := sessionRepo.RevokeSession(c.Request.Context(), req.RefreshToken)
+		if err != nil {
+			response.InternalError(c, "Logout failed")
+			return
+		}
 
 		response.Success(c, "Logged out successfully", nil)
 	}

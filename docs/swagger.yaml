@@ -10,6 +10,13 @@ definitions:
     - email
     - password
     type: object
+  handlers.RefreshRequest:
+    properties:
+      refresh_token:
+        type: string
+    required:
+    - refresh_token
+    type: object
   handlers.RegisterRequest:
     properties:
       email:
@@ -2236,8 +2243,7 @@ paths:
     post:
       consumes:
       - application/json
-      description: Authenticate user and return an access token + set refresh token
-        as HttpOnly cookie
+      description: Authenticate user and return an access token and refresh token
       parameters:
       - description: Login credentials
         in: body
@@ -2260,6 +2266,8 @@ paths:
                       type: string
                     expires_at:
                       type: integer
+                    refresh_token:
+                      type: string
                     user:
                       $ref: '#/definitions/handlers.UserResponse'
                   type: object
@@ -2283,12 +2291,26 @@ paths:
     post:
       consumes:
       - application/json
-      description: Revokes the refresh token cookie and ends the associated session
+      description: Revokes the provided refresh token and ends the associated session
+      parameters:
+      - description: Refresh token to revoke
+        in: body
+        name: request
+        required: true
+        schema:
+          properties:
+            refresh_token:
+              type: string
+          type: object
       produces:
       - application/json
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.ApiResponse'
+        "400":
+          description: Bad Request
           schema:
             $ref: '#/definitions/response.ApiResponse'
         "500":
@@ -2302,8 +2324,15 @@ paths:
     post:
       consumes:
       - application/json
-      description: Uses the refresh token cookie to issue a new access token and rotate
-        the refresh token
+      description: Uses a valid refresh token to obtain a new access token and rotated
+        refresh token
+      parameters:
+      - description: Refresh token
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.RefreshRequest'
       produces:
       - application/json
       responses:
@@ -2319,8 +2348,14 @@ paths:
                       type: string
                     expires_at:
                       type: integer
+                    refresh_token:
+                      type: string
                   type: object
               type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.ApiResponse'
         "401":
           description: Unauthorized
           schema:
