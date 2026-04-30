@@ -3,12 +3,12 @@ package handlers
 import (
 	"net/http"
 
-	"gate_entry/types"
 	"gate_entry/internal/helpers"
 	"gate_entry/internal/middleware"
 	"gate_entry/internal/models"
 	"gate_entry/internal/repository"
 	"gate_entry/internal/response"
+	"gate_entry/types"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -234,7 +234,9 @@ func ListUsersHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 // CreateUserHandler godoc
 // @Summary      Create a new user (admin only)
 // @Description  Creates a user with a specified role and an email/password account.
-//               Validates strict roles (employee, admin, guard) and cross-table uniqueness.
+//
+//	Validates strict roles (employee, admin, guard) and cross-table uniqueness.
+//
 // @Tags         users
 // @Accept       json
 // @Produce      json
@@ -472,7 +474,9 @@ func PromoteUserHandler(userRepo repository.UserRepository, auditRepo repository
 			response.ValidationError(c, "Invalid user ID", "id")
 			return
 		}
-		var req struct{ Role string `json:"role" binding:"required"` }
+		var req struct {
+			Role string `json:"role" binding:"required"`
+		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			response.ValidationError(c, err.Error(), "role")
 			return
@@ -551,7 +555,19 @@ func DeactivateUserHandler(userRepo repository.UserRepository, auditRepo reposit
 	}
 }
 
-// GetUserPermissionsHandler returns a user's permissions (admin only).
+// GetUserPermissionsHandler godoc
+// @Summary      Get user permissions
+// @Description  Returns the permission set of a specific user. Requires `manage_users` permission.
+// @Tags         users
+// @Produce      json
+// @Param        id   path      string  true  "User ID"
+// @Success      200  {object}  response.ApiResponse{data=models.JSONB}
+// @Failure      400  {object}  response.ApiResponse
+// @Failure      403  {object}  response.ApiResponse
+// @Failure      404  {object}  response.ApiResponse
+// @Failure      500  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/users/{id}/permissions [get]
 func GetUserPermissionsHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !middleware.HasPermission(c, types.PermManageUsers) {
@@ -576,9 +592,22 @@ func GetUserPermissionsHandler(userRepo repository.UserRepository) gin.HandlerFu
 	}
 }
 
-// UpdateUserPermissionsHandler replaces a user's permissions.
-// Only super admin or admin with manage_users can change permissions,
-// but super admin can grant any permission; others cannot set super_admin.
+// UpdateUserPermissionsHandler godoc
+// @Summary      Update user permissions
+// @Description  Replaces the permission set for a user. **Super admins** can grant any permission, including `super_admin`. Users with `manage_users` can set only normal permissions (they cannot grant `super_admin`). Permissions are defined as key/value pairs where the value is `true` or `false`.
+// @Tags         users
+// @Accept       json
+// @Produce      json
+// @Param        id       path      string                         true  "User ID"
+// @Param        request  body      types.UpdatePermissionsRequest true  "Permissions to set"
+// @Success      200      {object}  response.ApiResponse{data=models.JSONB}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      401      {object}  response.ApiResponse
+// @Failure      403      {object}  response.ApiResponse
+// @Failure      404      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/users/{id}/permissions [put]
 func UpdateUserPermissionsHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		currentUser, _ := middleware.GetUser(c)

@@ -14,7 +14,23 @@ import (
 	"github.com/google/uuid"
 )
 
-// ListSchedulesHandler returns paginated schedules with optional filters.
+// ListSchedulesHandler godoc
+// @Summary      List guard schedules
+// @Description  Returns a paginated list of schedules, optionally filtered by guard, gate, status, or date range
+// @Tags         schedules
+// @Produce      json
+// @Param        page        query     int     false  "Page number"            default(1)
+// @Param        limit       query     int     false  "Items per page"         default(20)
+// @Param        guard_id    query     string  false  "Filter by guard ID"
+// @Param        gate_id     query     string  false  "Filter by gate ID"
+// @Param        status      query     string  false  "Filter by status (active/completed/cancelled)"
+// @Param        start_time  query     string  false  "Start of date range (RFC3339)"
+// @Param        end_time    query     string  false  "End of date range (RFC3339)"
+// @Success      200         {object}  response.ApiResponse{data=[]models.Schedule}
+// @Failure      403         {object}  response.ApiResponse
+// @Failure      500         {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/schedules [get]
 func ListSchedulesHandler(scheduleRepo repository.ScheduleRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !middleware.HasPermission(c, types.PermManageSchedules) {
@@ -89,7 +105,19 @@ func ListSchedulesHandler(scheduleRepo repository.ScheduleRepository) gin.Handle
 	}
 }
 
-// CreateScheduleHandler creates a new guard schedule.
+// CreateScheduleHandler godoc
+// @Summary      Create a guard schedule
+// @Description  Assigns a guard to a gate for a specific date/time shift. Guard must exist and have the 'guard' role. The gate must exist.
+// @Tags         schedules
+// @Accept       json
+// @Produce      json
+// @Param        request  body      types.CreateScheduleRequest  true  "Schedule details"
+// @Success      201      {object}  response.ApiResponse{data=models.Schedule}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      403      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/schedules [post]
 func CreateScheduleHandler(
 	scheduleRepo repository.ScheduleRepository,
 	userRepo repository.UserRepository,
@@ -164,7 +192,19 @@ func CreateScheduleHandler(
 	}
 }
 
-// GetScheduleHandler returns a single schedule by ID.
+// GetScheduleHandler godoc
+// @Summary      Get a schedule by ID
+// @Description  Returns a single schedule entry
+// @Tags         schedules
+// @Produce      json
+// @Param        id   path      string  true  "Schedule ID"
+// @Success      200  {object}  response.ApiResponse{data=models.Schedule}
+// @Failure      400  {object}  response.ApiResponse
+// @Failure      403  {object}  response.ApiResponse
+// @Failure      404  {object}  response.ApiResponse
+// @Failure      500  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/schedules/{id} [get]
 func GetScheduleHandler(scheduleRepo repository.ScheduleRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !middleware.HasPermission(c, types.PermManageSchedules) {
@@ -193,7 +233,21 @@ func GetScheduleHandler(scheduleRepo repository.ScheduleRepository) gin.HandlerF
 	}
 }
 
-// UpdateScheduleHandler partially updates a schedule (PATCH).
+// UpdateScheduleHandler godoc
+// @Summary      Update a schedule
+// @Description  Partially updates a schedule (start time, end time, status). Only provided fields are changed.
+// @Tags         schedules
+// @Accept       json
+// @Produce      json
+// @Param        id       path      string                      true  "Schedule ID"
+// @Param        request  body      types.UpdateScheduleRequest true  "Fields to update"
+// @Success      200      {object}  response.ApiResponse{data=models.Schedule}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      403      {object}  response.ApiResponse
+// @Failure      404      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/schedules/{id} [patch]
 func UpdateScheduleHandler(scheduleRepo repository.ScheduleRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !middleware.HasPermission(c, types.PermManageSchedules) {
@@ -249,7 +303,17 @@ func UpdateScheduleHandler(scheduleRepo repository.ScheduleRepository) gin.Handl
 	}
 }
 
-// DeleteScheduleHandler deletes a schedule.
+// DeleteScheduleHandler godoc
+// @Summary      Delete a schedule
+// @Description  Permanently removes a schedule entry
+// @Tags         schedules
+// @Param        id   path      string  true  "Schedule ID"
+// @Success      204  "No Content"
+// @Failure      400  {object}  response.ApiResponse
+// @Failure      403  {object}  response.ApiResponse
+// @Failure      500  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/schedules/{id} [delete]
 func DeleteScheduleHandler(scheduleRepo repository.ScheduleRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !middleware.HasPermission(c, types.PermManageSchedules) {
@@ -273,7 +337,16 @@ func DeleteScheduleHandler(scheduleRepo repository.ScheduleRepository) gin.Handl
 	}
 }
 
-// GetMySchedulesHandler returns the authenticated guard's own schedules.
+// GetMySchedulesHandler godoc
+// @Summary      Get own schedules
+// @Description  Returns all schedules belonging to the authenticated guard
+// @Tags         schedules
+// @Produce      json
+// @Success      200  {object}  response.ApiResponse{data=[]models.Schedule}
+// @Failure      401  {object}  response.ApiResponse
+// @Failure      500  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/guards/me/schedules [get]
 func GetMySchedulesHandler(scheduleRepo repository.ScheduleRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userIDStr, ok := middleware.GetUserID(c)
