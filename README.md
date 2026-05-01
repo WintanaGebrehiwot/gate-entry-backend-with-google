@@ -1,5 +1,31 @@
 # Gate Entry Backend (Docker Setup)
 
+<nav>  
+  <a href="#overview">Overview</a> ·  
+  <a href="#quick-start-recommended">Quick Start</a> ·  
+  <a href="#alternative-manual-run">Alternative (Manual Run)</a> ·  
+  <a href="#inspect-the-database">Inspect the Database</a> ·  
+  <a href="#services">Services</a> ·  
+  <a href="#project-structure">Project Structure</a> ·  
+  <a href="#how-it-works-runsh">How It Works (run.sh)</a> ·  
+  <a href="#environment-variables-backend">Environment Variables</a> ·  
+  <a href="#authentication--important-for-frontend">Authentication – Important for Frontend</a> ·  
+  <a href="#notes-for-frontend-team">Notes for Frontend Team</a> ·  
+  <a href="#health-check">Health Check</a> ·  
+  <a href="#stopping-the-system">Stopping the System</a> ·  
+  <a href="#troubleshooting">Troubleshooting</a> ·  
+  <a href="#api-documentation-swagger-ui">API Documentation (Swagger UI)</a> ·  
+  <a href="#authentication-for-protected-apis">Authentication for Protected APIs</a> ·  
+  <a href="#default-user-password">Default User Password</a> ·  
+  <a href="#test-user-accounts">Test User Accounts</a> ·  
+  <a href="#key-features">Key Features</a> ·  
+  <a href="#permission-matrix-updated">Permission Matrix (Updated)</a> ·  
+  <a href="#swagger-ui-demonstration-guide">Swagger UI Demonstration Guide</a>  
+</nav>
+
+---
+
+<a id="overview"></a>
 ## 📦 Overview
 
 This package contains the backend service for the Gate Entry system, fully containerized using Docker.
@@ -20,6 +46,7 @@ It includes:
 
 ---
 
+<a id="quick-start-recommended"></a>
 ## 🚀 Quick Start (Recommended)
 
 ### 1. Prerequisites
@@ -45,6 +72,7 @@ From the project root folder, run:
 
 ---
 
+<a id="alternative-manual-run"></a>
 ### 🟢 Alternative (Manual Run)
 
 If you prefer to run without the script:
@@ -56,6 +84,7 @@ docker compose up -d     # start everything fresh
 
 ---
 
+<a id="inspect-the-database"></a>
 ## 🗄️ Inspect the Database
 
 To see all tables and their row counts:
@@ -73,6 +102,7 @@ Useful for verifying that seeds or migrations worked correctly.
 
 ---
 
+<a id="services"></a>
 ## 🌐 Services
 
 ### Backend API
@@ -89,6 +119,7 @@ Useful for verifying that seeds or migrations worked correctly.
 
 ---
 
+<a id="project-structure"></a>
 ## 📁 Project Structure
 
 ```
@@ -104,6 +135,7 @@ Useful for verifying that seeds or migrations worked correctly.
 
 ---
 
+<a id="how-it-works-runsh"></a>
 ## 🔄 How It Works (run.sh)
 
 1. Finds the newest `gate-api-*.tar` file in the current directory.
@@ -114,6 +146,7 @@ Useful for verifying that seeds or migrations worked correctly.
 
 ---
 
+<a id="environment-variables-backend"></a>
 ## ⚙️ Environment Variables (Backend)
 
 The backend uses:
@@ -128,6 +161,7 @@ These are already configured in `docker-compose.yml`. You can override them in a
 
 ---
 
+<a id="authentication--important-for-frontend"></a>
 ## 🔐 Authentication – Important for Frontend
 
 The backend uses a **two‑token** system:
@@ -188,6 +222,7 @@ Both tokens are returned in the **JSON response body** of the login request.
 
 ---
 
+<a id="notes-for-frontend-team"></a>
 ## 📌 Notes for Frontend Team
 
 - The backend is treated as a **black box** – you only interact via its API.
@@ -201,6 +236,7 @@ Both tokens are returned in the **JSON response body** of the login request.
 
 ---
 
+<a id="health-check"></a>
 ## 🧪 Health Check
 
 Verify everything is running:
@@ -218,6 +254,7 @@ You should see:
 
 ---
 
+<a id="stopping-the-system"></a>
 ## 🛑 Stopping the System
 
 ```bash
@@ -232,6 +269,7 @@ docker compose down -v
 
 ---
 
+<a id="troubleshooting"></a>
 ## ❗ Troubleshooting
 
 ### Containers not starting
@@ -266,6 +304,7 @@ http://localhost:8080
 
 ---
 
+<a id="api-documentation-swagger-ui"></a>
 # API Documentation (Swagger UI)
 
 The frontend team can access and test all available APIs using the Swagger UI below:
@@ -276,6 +315,7 @@ http://localhost:8080/swagger/index.html#/
 
 ---
 
+<a id="authentication-for-protected-apis"></a>
 ## Authentication for Protected APIs
 
 Some endpoints require authentication.
@@ -318,6 +358,7 @@ Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 
 ---
 
+<a id="default-user-password"></a>
 ## Default User Password
 
 For development and testing purposes, all user accounts currently use the following default password:
@@ -330,6 +371,7 @@ Hello@123456
 
 ---
 
+<a id="test-user-accounts"></a>
 # Test User Accounts
 
 All test accounts use the same default password:
@@ -371,6 +413,7 @@ Hello@123456
 
 ---
 
+<a id="key-features"></a>
 # Key Features
 
 ## 🔒 Strict Role Validation
@@ -423,6 +466,7 @@ Guards can view their own schedules at:
 
 ---
 
+<a id="permission-matrix-updated"></a>
 # Permission Matrix (Updated)
 
 ## 1. Public Endpoints (no authentication required)
@@ -539,24 +583,8 @@ Guards manage visitors, visits, process scans, and view their schedules.
 
 ---
 
-Happy coding!
-```
-
-**Summary of changes:**
-- Added **Latest Features** list in Overview.
-- Updated **Project Structure** to include `types/`.
-- Extended **Notes for Frontend Team** with new validation rules.
-- Enhanced **Test User Accounts** table with Super Admin column.
-- Added **Key Features** section detailing Role Validation, Cross‑table Uniqueness, RBAC & Permissions, and Guard Scheduling.
-- Updated **Permission Matrix** with new endpoints (`/schedules`, `/guards/me/schedules`, `/users/:id/permissions`) and refined existing ones.
-- Added **Schedule Management** to the System Automated Actions table.
-- All existing Docker, authentication, and frontend guidance remains unchanged.
-
-Got it — since the frontend team will primarily use **Swagger UI**, here’s a section you can add to the README that walks through **all the new features** using Swagger, step by step. No curl required – just point, click, and fill in the JSON.
-
----
-
-## 🧪 Swagger UI Demonstration Guide
+<a id="swagger-ui-demonstration-guide"></a>
+# 🧪 Swagger UI Demonstration Guide
 
 Follow these steps to test the new features directly from the Swagger UI at  
 `http://localhost:8080/swagger/index.html#/`.
@@ -769,3 +797,7 @@ Now all endpoints will automatically include the `Authorization` header.
 ---
 
 **All endpoints are fully documented in Swagger** – you can see required parameters, response models, and error codes directly in the UI. Use the **Try it out** button for each endpoint; the authorization token is automatically attached once you’ve logged in.
+
+---
+
+Happy coding!
