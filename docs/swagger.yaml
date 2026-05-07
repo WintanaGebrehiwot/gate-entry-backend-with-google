@@ -1,34 +1,5 @@
 basePath: /
 definitions:
-  handlers.LoginRequest:
-    properties:
-      email:
-        type: string
-      password:
-        type: string
-    required:
-    - email
-    - password
-    type: object
-  handlers.RegisterRequest:
-    properties:
-      email:
-        type: string
-      employee_id:
-        type: string
-      full_name:
-        type: string
-      password:
-        minLength: 6
-        type: string
-      phone_number:
-        type: string
-    required:
-    - email
-    - employee_id
-    - full_name
-    - password
-    type: object
   handlers.ScanRequest:
     properties:
       device_qr_token:
@@ -38,19 +9,6 @@ definitions:
     required:
     - device_qr_token
     - gate_id
-    type: object
-  handlers.UserResponse:
-    properties:
-      email:
-        type: string
-      employee_id:
-        type: string
-      full_name:
-        type: string
-      id:
-        type: string
-      role:
-        type: string
     type: object
   models.Account:
     properties:
@@ -180,6 +138,10 @@ definitions:
         items:
           $ref: '#/definitions/models.ScanEvent'
         type: array
+      schedules:
+        items:
+          $ref: '#/definitions/models.Schedule'
+        type: array
       updatedAt:
         type: string
       users:
@@ -241,6 +203,35 @@ definitions:
       userID:
         type: string
     type: object
+  models.Schedule:
+    properties:
+      createdAt:
+        type: string
+      createdBy:
+        type: string
+      creator:
+        $ref: '#/definitions/models.User'
+      endTime:
+        type: string
+      gate:
+        $ref: '#/definitions/models.Gate'
+      gateID:
+        type: string
+      guard:
+        allOf:
+        - $ref: '#/definitions/models.User'
+        description: Relations
+      guardID:
+        type: string
+      id:
+        type: string
+      startTime:
+        type: string
+      status:
+        type: string
+      updatedAt:
+        type: string
+    type: object
   models.User:
     properties:
       accounts:
@@ -265,6 +256,10 @@ definitions:
         type: string
       createdByUser:
         $ref: '#/definitions/models.User'
+      createdSchedules:
+        items:
+          $ref: '#/definitions/models.Schedule'
+        type: array
       devices:
         description: 'polymorphic: owner_id may point to user or visitor'
         items:
@@ -282,6 +277,10 @@ definitions:
         type: string
       isActive:
         type: boolean
+      isSuperAdmin:
+        type: boolean
+      nationalID:
+        type: string
       passwordResetTokens:
         items:
           $ref: '#/definitions/models.PasswordResetToken'
@@ -297,6 +296,10 @@ definitions:
       scanEvents:
         items:
           $ref: '#/definitions/models.ScanEvent'
+        type: array
+      schedules:
+        items:
+          $ref: '#/definitions/models.Schedule'
         type: array
       updatedAt:
         type: string
@@ -349,6 +352,8 @@ definitions:
         type: string
       isBlacklisted:
         type: boolean
+      nationalID:
+        type: string
       phoneNumber:
         type: string
       visits:
@@ -400,6 +405,106 @@ definitions:
         type: integer
       totalPages:
         type: integer
+    type: object
+  types.CreateUserRequest:
+    properties:
+      email:
+        type: string
+      employee_id:
+        type: string
+      full_name:
+        type: string
+      national_id:
+        type: string
+      password:
+        description: optional, default Hello@123456
+        type: string
+      phone_number:
+        type: string
+      role:
+        type: string
+    required:
+    - email
+    - employee_id
+    - full_name
+    type: object
+  types.CreateVisitorRequest:
+    properties:
+      company_name:
+        type: string
+      email:
+        type: string
+      full_name:
+        type: string
+      id_card_number:
+        type: string
+      national_id:
+        type: string
+      phone_number:
+        type: string
+    required:
+    - full_name
+    type: object
+  types.LoginRequest:
+    properties:
+      email:
+        type: string
+      password:
+        type: string
+    required:
+    - email
+    - password
+    type: object
+  types.RefreshRequest:
+    properties:
+      refresh_token:
+        type: string
+    required:
+    - refresh_token
+    type: object
+  types.RegisterRequest:
+    properties:
+      email:
+        type: string
+      employee_id:
+        type: string
+      full_name:
+        type: string
+      national_id:
+        description: optional
+        type: string
+      password:
+        minLength: 6
+        type: string
+      phone_number:
+        type: string
+    required:
+    - email
+    - employee_id
+    - full_name
+    - password
+    type: object
+  types.UserResponse:
+    properties:
+      email:
+        type: string
+      employee_id:
+        type: string
+      full_name:
+        type: string
+      id:
+        type: string
+      is_super_admin:
+        type: boolean
+      national_id:
+        type: string
+      permissions:
+        additionalProperties: true
+        type: object
+      phone_number:
+        type: string
+      role:
+        type: string
     type: object
 host: localhost:8080
 info:
@@ -1363,7 +1468,7 @@ paths:
             - properties:
                 data:
                   items:
-                    $ref: '#/definitions/handlers.UserResponse'
+                    $ref: '#/definitions/types.UserResponse'
                   type: array
               type: object
         "500":
@@ -1378,28 +1483,14 @@ paths:
     post:
       consumes:
       - application/json
-      description: Creates a user with a specified role and an associated email/password
-        account.
+      description: Creates a user with a specified role and an email/password account.
       parameters:
       - description: User details
         in: body
         name: request
         required: true
         schema:
-          properties:
-            email:
-              type: string
-            employee_id:
-              type: string
-            full_name:
-              type: string
-            password:
-              type: string
-            phone_number:
-              type: string
-            role:
-              type: string
-          type: object
+          $ref: '#/definitions/types.CreateUserRequest'
       produces:
       - application/json
       responses:
@@ -1410,7 +1501,7 @@ paths:
             - $ref: '#/definitions/response.ApiResponse'
             - properties:
                 data:
-                  $ref: '#/definitions/handlers.UserResponse'
+                  $ref: '#/definitions/types.UserResponse'
               type: object
         "400":
           description: Bad Request
@@ -1447,7 +1538,7 @@ paths:
             - $ref: '#/definitions/response.ApiResponse'
             - properties:
                 data:
-                  $ref: '#/definitions/handlers.UserResponse'
+                  $ref: '#/definitions/types.UserResponse'
               type: object
         "400":
           description: Bad Request
@@ -1487,7 +1578,7 @@ paths:
             - $ref: '#/definitions/response.ApiResponse'
             - properties:
                 data:
-                  $ref: '#/definitions/handlers.UserResponse'
+                  $ref: '#/definitions/types.UserResponse'
               type: object
         "400":
           description: Bad Request
@@ -1527,7 +1618,7 @@ paths:
             - $ref: '#/definitions/response.ApiResponse'
             - properties:
                 data:
-                  $ref: '#/definitions/handlers.UserResponse'
+                  $ref: '#/definitions/types.UserResponse'
               type: object
         "400":
           description: Bad Request
@@ -1575,7 +1666,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Promotes or changes the role of a user (e.g., employee to admin)
+      description: Promotes or changes the role of a user; validates the new role
+        is allowed.
       parameters:
       - description: User ID
         in: path
@@ -1601,7 +1693,7 @@ paths:
             - $ref: '#/definitions/response.ApiResponse'
             - properties:
                 data:
-                  $ref: '#/definitions/handlers.UserResponse'
+                  $ref: '#/definitions/types.UserResponse'
               type: object
         "400":
           description: Bad Request
@@ -1629,7 +1721,7 @@ paths:
             - $ref: '#/definitions/response.ApiResponse'
             - properties:
                 data:
-                  $ref: '#/definitions/handlers.UserResponse'
+                  $ref: '#/definitions/types.UserResponse'
               type: object
         "401":
           description: Unauthorized
@@ -1674,7 +1766,7 @@ paths:
             - $ref: '#/definitions/response.ApiResponse'
             - properties:
                 data:
-                  $ref: '#/definitions/handlers.UserResponse'
+                  $ref: '#/definitions/types.UserResponse'
               type: object
         "400":
           description: Bad Request
@@ -1714,7 +1806,7 @@ paths:
             - $ref: '#/definitions/response.ApiResponse'
             - properties:
                 data:
-                  $ref: '#/definitions/handlers.UserResponse'
+                  $ref: '#/definitions/types.UserResponse'
               type: object
         "400":
           description: Bad Request
@@ -1809,7 +1901,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/models.Visitor'
+          $ref: '#/definitions/types.CreateVisitorRequest'
       produces:
       - application/json
       responses:
@@ -1824,6 +1916,10 @@ paths:
               type: object
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.ApiResponse'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/response.ApiResponse'
         "500":
@@ -1880,7 +1976,7 @@ paths:
         required: true
         type: string
       - description: Fields to update (e.g., full_name, phone_number, email, company_name,
-          id_card_number)
+          id_card_number, national_id)
         in: body
         name: request
         required: true
@@ -1904,6 +2000,10 @@ paths:
             $ref: '#/definitions/response.ApiResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.ApiResponse'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/response.ApiResponse'
       security:
@@ -1944,6 +2044,10 @@ paths:
             $ref: '#/definitions/response.ApiResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.ApiResponse'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/response.ApiResponse'
       security:
@@ -2236,15 +2340,14 @@ paths:
     post:
       consumes:
       - application/json
-      description: Authenticate user and return an access token + set refresh token
-        as HttpOnly cookie
+      description: Authenticate user and return an access token and refresh token
       parameters:
       - description: Login credentials
         in: body
         name: request
         required: true
         schema:
-          $ref: '#/definitions/handlers.LoginRequest'
+          $ref: '#/definitions/types.LoginRequest'
       produces:
       - application/json
       responses:
@@ -2260,8 +2363,10 @@ paths:
                       type: string
                     expires_at:
                       type: integer
+                    refresh_token:
+                      type: string
                     user:
-                      $ref: '#/definitions/handlers.UserResponse'
+                      $ref: '#/definitions/types.UserResponse'
                   type: object
               type: object
         "400":
@@ -2283,12 +2388,26 @@ paths:
     post:
       consumes:
       - application/json
-      description: Revokes the refresh token cookie and ends the associated session
+      description: Revokes the provided refresh token and ends the associated session
+      parameters:
+      - description: Refresh token to revoke
+        in: body
+        name: request
+        required: true
+        schema:
+          properties:
+            refresh_token:
+              type: string
+          type: object
       produces:
       - application/json
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.ApiResponse'
+        "400":
+          description: Bad Request
           schema:
             $ref: '#/definitions/response.ApiResponse'
         "500":
@@ -2302,8 +2421,15 @@ paths:
     post:
       consumes:
       - application/json
-      description: Uses the refresh token cookie to issue a new access token and rotate
-        the refresh token
+      description: Uses a valid refresh token to obtain a new access token and rotated
+        refresh token
+      parameters:
+      - description: Refresh token
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/types.RefreshRequest'
       produces:
       - application/json
       responses:
@@ -2319,8 +2445,14 @@ paths:
                       type: string
                     expires_at:
                       type: integer
+                    refresh_token:
+                      type: string
                   type: object
               type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.ApiResponse'
         "401":
           description: Unauthorized
           schema:
@@ -2337,14 +2469,14 @@ paths:
       consumes:
       - application/json
       description: Creates a user account with role "employee" and an email/password
-        account
+        account.
       parameters:
       - description: Registration details
         in: body
         name: request
         required: true
         schema:
-          $ref: '#/definitions/handlers.RegisterRequest'
+          $ref: '#/definitions/types.RegisterRequest'
       produces:
       - application/json
       responses:
@@ -2355,7 +2487,7 @@ paths:
             - $ref: '#/definitions/response.ApiResponse'
             - properties:
                 data:
-                  $ref: '#/definitions/handlers.UserResponse'
+                  $ref: '#/definitions/types.UserResponse'
               type: object
         "400":
           description: Bad Request

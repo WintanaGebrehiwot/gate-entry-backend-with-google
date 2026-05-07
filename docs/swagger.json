@@ -1594,7 +1594,7 @@
                                         "data": {
                                             "type": "array",
                                             "items": {
-                                                "$ref": "#/definitions/handlers.UserResponse"
+                                                "$ref": "#/definitions/types.UserResponse"
                                             }
                                         }
                                     }
@@ -1616,7 +1616,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Creates a user with a specified role and an associated email/password account.",
+                "description": "Creates a user with a specified role and an email/password account.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1634,27 +1634,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "type": "object",
-                            "properties": {
-                                "email": {
-                                    "type": "string"
-                                },
-                                "employee_id": {
-                                    "type": "string"
-                                },
-                                "full_name": {
-                                    "type": "string"
-                                },
-                                "password": {
-                                    "type": "string"
-                                },
-                                "phone_number": {
-                                    "type": "string"
-                                },
-                                "role": {
-                                    "type": "string"
-                                }
-                            }
+                            "$ref": "#/definitions/types.CreateUserRequest"
                         }
                     }
                 ],
@@ -1670,7 +1650,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/handlers.UserResponse"
+                                            "$ref": "#/definitions/types.UserResponse"
                                         }
                                     }
                                 }
@@ -1725,7 +1705,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/handlers.UserResponse"
+                                            "$ref": "#/definitions/types.UserResponse"
                                         }
                                     }
                                 }
@@ -1786,7 +1766,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/handlers.UserResponse"
+                                            "$ref": "#/definitions/types.UserResponse"
                                         }
                                     }
                                 }
@@ -1866,7 +1846,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/handlers.UserResponse"
+                                            "$ref": "#/definitions/types.UserResponse"
                                         }
                                     }
                                 }
@@ -1974,7 +1954,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/handlers.UserResponse"
+                                            "$ref": "#/definitions/types.UserResponse"
                                         }
                                     }
                                 }
@@ -2041,7 +2021,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/handlers.UserResponse"
+                                            "$ref": "#/definitions/types.UserResponse"
                                         }
                                     }
                                 }
@@ -2108,7 +2088,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/handlers.UserResponse"
+                                            "$ref": "#/definitions/types.UserResponse"
                                         }
                                     }
                                 }
@@ -2183,7 +2163,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Promotes or changes the role of a user (e.g., employee to admin)",
+                "description": "Promotes or changes the role of a user; validates the new role is allowed.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2229,7 +2209,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/handlers.UserResponse"
+                                            "$ref": "#/definitions/types.UserResponse"
                                         }
                                     }
                                 }
@@ -2341,7 +2321,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/models.Visitor"
+                            "$ref": "#/definitions/types.CreateVisitorRequest"
                         }
                     }
                 ],
@@ -2366,6 +2346,12 @@
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/response.ApiResponse"
                         }
@@ -2499,6 +2485,12 @@
                         "schema": {
                             "$ref": "#/definitions/response.ApiResponse"
                         }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResponse"
+                        }
                     }
                 }
             },
@@ -2528,7 +2520,7 @@
                         "required": true
                     },
                     {
-                        "description": "Fields to update (e.g., full_name, phone_number, email, company_name, id_card_number)",
+                        "description": "Fields to update (e.g., full_name, phone_number, email, company_name, id_card_number, national_id)",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2564,6 +2556,12 @@
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/response.ApiResponse"
                         }
@@ -3030,7 +3028,7 @@
         },
         "/auth/login": {
             "post": {
-                "description": "Authenticate user and return an access token + set refresh token as HttpOnly cookie",
+                "description": "Authenticate user and return an access token and refresh token",
                 "consumes": [
                     "application/json"
                 ],
@@ -3048,7 +3046,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/handlers.LoginRequest"
+                            "$ref": "#/definitions/types.LoginRequest"
                         }
                     }
                 ],
@@ -3072,8 +3070,11 @@
                                                 "expires_at": {
                                                     "type": "integer"
                                                 },
+                                                "refresh_token": {
+                                                    "type": "string"
+                                                },
                                                 "user": {
-                                                    "$ref": "#/definitions/handlers.UserResponse"
+                                                    "$ref": "#/definitions/types.UserResponse"
                                                 }
                                             }
                                         }
@@ -3105,7 +3106,7 @@
         },
         "/auth/logout": {
             "post": {
-                "description": "Revokes the refresh token cookie and ends the associated session",
+                "description": "Revokes the provided refresh token and ends the associated session",
                 "consumes": [
                     "application/json"
                 ],
@@ -3116,9 +3117,31 @@
                     "auth"
                 ],
                 "summary": "Logout",
+                "parameters": [
+                    {
+                        "description": "Refresh token to revoke",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "refresh_token": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
                         "schema": {
                             "$ref": "#/definitions/response.ApiResponse"
                         }
@@ -3134,7 +3157,7 @@
         },
         "/auth/refresh": {
             "post": {
-                "description": "Uses the refresh token cookie to issue a new access token and rotate the refresh token",
+                "description": "Uses a valid refresh token to obtain a new access token and rotated refresh token",
                 "consumes": [
                     "application/json"
                 ],
@@ -3145,6 +3168,17 @@
                     "auth"
                 ],
                 "summary": "Refresh tokens",
+                "parameters": [
+                    {
+                        "description": "Refresh token",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.RefreshRequest"
+                        }
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -3164,12 +3198,21 @@
                                                 },
                                                 "expires_at": {
                                                     "type": "integer"
+                                                },
+                                                "refresh_token": {
+                                                    "type": "string"
                                                 }
                                             }
                                         }
                                     }
                                 }
                             ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResponse"
                         }
                     },
                     "401": {
@@ -3189,7 +3232,7 @@
         },
         "/auth/register": {
             "post": {
-                "description": "Creates a user account with role \"employee\" and an email/password account",
+                "description": "Creates a user account with role \"employee\" and an email/password account.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3207,7 +3250,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/handlers.RegisterRequest"
+                            "$ref": "#/definitions/types.RegisterRequest"
                         }
                     }
                 ],
@@ -3223,7 +3266,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/handlers.UserResponse"
+                                            "$ref": "#/definitions/types.UserResponse"
                                         }
                                     }
                                 }
@@ -3328,48 +3371,6 @@
         }
     },
     "definitions": {
-        "handlers.LoginRequest": {
-            "type": "object",
-            "required": [
-                "email",
-                "password"
-            ],
-            "properties": {
-                "email": {
-                    "type": "string"
-                },
-                "password": {
-                    "type": "string"
-                }
-            }
-        },
-        "handlers.RegisterRequest": {
-            "type": "object",
-            "required": [
-                "email",
-                "employee_id",
-                "full_name",
-                "password"
-            ],
-            "properties": {
-                "email": {
-                    "type": "string"
-                },
-                "employee_id": {
-                    "type": "string"
-                },
-                "full_name": {
-                    "type": "string"
-                },
-                "password": {
-                    "type": "string",
-                    "minLength": 6
-                },
-                "phone_number": {
-                    "type": "string"
-                }
-            }
-        },
         "handlers.ScanRequest": {
             "type": "object",
             "required": [
@@ -3381,26 +3382,6 @@
                     "type": "string"
                 },
                 "gate_id": {
-                    "type": "string"
-                }
-            }
-        },
-        "handlers.UserResponse": {
-            "type": "object",
-            "properties": {
-                "email": {
-                    "type": "string"
-                },
-                "employee_id": {
-                    "type": "string"
-                },
-                "full_name": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "role": {
                     "type": "string"
                 }
             }
@@ -3604,6 +3585,12 @@
                         "$ref": "#/definitions/models.ScanEvent"
                     }
                 },
+                "schedules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.Schedule"
+                    }
+                },
                 "updatedAt": {
                     "type": "string"
                 },
@@ -3700,6 +3687,52 @@
                 }
             }
         },
+        "models.Schedule": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "createdBy": {
+                    "type": "string"
+                },
+                "creator": {
+                    "$ref": "#/definitions/models.User"
+                },
+                "endTime": {
+                    "type": "string"
+                },
+                "gate": {
+                    "$ref": "#/definitions/models.Gate"
+                },
+                "gateID": {
+                    "type": "string"
+                },
+                "guard": {
+                    "description": "Relations",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.User"
+                        }
+                    ]
+                },
+                "guardID": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "startTime": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "updatedAt": {
+                    "type": "string"
+                }
+            }
+        },
         "models.User": {
             "type": "object",
             "properties": {
@@ -3738,6 +3771,12 @@
                 "createdByUser": {
                     "$ref": "#/definitions/models.User"
                 },
+                "createdSchedules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.Schedule"
+                    }
+                },
                 "devices": {
                     "description": "polymorphic: owner_id may point to user or visitor",
                     "type": "array",
@@ -3763,6 +3802,12 @@
                 "isActive": {
                     "type": "boolean"
                 },
+                "isSuperAdmin": {
+                    "type": "boolean"
+                },
+                "nationalID": {
+                    "type": "string"
+                },
                 "passwordResetTokens": {
                     "type": "array",
                     "items": {
@@ -3785,6 +3830,12 @@
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/models.ScanEvent"
+                    }
+                },
+                "schedules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.Schedule"
                     }
                 },
                 "updatedAt": {
@@ -3866,6 +3917,9 @@
                 "isBlacklisted": {
                     "type": "boolean"
                 },
+                "nationalID": {
+                    "type": "string"
+                },
                 "phoneNumber": {
                     "type": "string"
                 },
@@ -3943,6 +3997,154 @@
                 },
                 "totalPages": {
                     "type": "integer"
+                }
+            }
+        },
+        "types.CreateUserRequest": {
+            "type": "object",
+            "required": [
+                "email",
+                "employee_id",
+                "full_name"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string"
+                },
+                "employee_id": {
+                    "type": "string"
+                },
+                "full_name": {
+                    "type": "string"
+                },
+                "national_id": {
+                    "type": "string"
+                },
+                "password": {
+                    "description": "optional, default Hello@123456",
+                    "type": "string"
+                },
+                "phone_number": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.CreateVisitorRequest": {
+            "type": "object",
+            "required": [
+                "full_name"
+            ],
+            "properties": {
+                "company_name": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "full_name": {
+                    "type": "string"
+                },
+                "id_card_number": {
+                    "type": "string"
+                },
+                "national_id": {
+                    "type": "string"
+                },
+                "phone_number": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.LoginRequest": {
+            "type": "object",
+            "required": [
+                "email",
+                "password"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string"
+                },
+                "password": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.RefreshRequest": {
+            "type": "object",
+            "required": [
+                "refresh_token"
+            ],
+            "properties": {
+                "refresh_token": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.RegisterRequest": {
+            "type": "object",
+            "required": [
+                "email",
+                "employee_id",
+                "full_name",
+                "password"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string"
+                },
+                "employee_id": {
+                    "type": "string"
+                },
+                "full_name": {
+                    "type": "string"
+                },
+                "national_id": {
+                    "description": "optional",
+                    "type": "string"
+                },
+                "password": {
+                    "type": "string",
+                    "minLength": 6
+                },
+                "phone_number": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.UserResponse": {
+            "type": "object",
+            "properties": {
+                "email": {
+                    "type": "string"
+                },
+                "employee_id": {
+                    "type": "string"
+                },
+                "full_name": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "is_super_admin": {
+                    "type": "boolean"
+                },
+                "national_id": {
+                    "type": "string"
+                },
+                "permissions": {
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "phone_number": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
                 }
             }
         }
