@@ -313,7 +313,7 @@ func CreateUserHandler(
 
 		user := &models.User{
 			FullName:     req.FullName,
-			PhoneNumber:  req.PhoneNumber,
+			PhoneNumber:  &req.PhoneNumber,
 			ContactEmail: req.Email,
 			Role:         role,
 			IsActive:     true,
@@ -701,7 +701,7 @@ func userToResponse(u *models.User) types.UserResponse {
 		ID:              u.ID,
 		FullName:        u.FullName,
 		Email:           u.ContactEmail,
-		PhoneNumber:     u.PhoneNumber,
+		PhoneNumber:     *u.PhoneNumber,
 		Role:            u.Role,
 		EmployeeID:      u.EmployeeID,          // *string – nil if absent
 		NationalID:      u.NationalID,

@@ -528,7 +528,6 @@ definitions:
         type: string
     required:
     - email
-    - employee_id
     - full_name
     - password
     type: object

@@ -70,7 +70,7 @@ func RegisterHandler(
 		// Create user
 		user := &models.User{
 			FullName:     req.FullName,
-			PhoneNumber:  req.PhoneNumber,
+			PhoneNumber:  &req.PhoneNumber,
 			ContactEmail: req.Email,
 			Role:         types.RoleEmployee,
 			IsActive:     true,

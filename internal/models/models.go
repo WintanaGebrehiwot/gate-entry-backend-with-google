@@ -40,7 +40,7 @@ func (j *JSONB) Scan(value interface{}) error {
 type User struct {
 	ID              uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
 	FullName        string     `gorm:"column:full_name;not null"`
-	PhoneNumber     string     `gorm:"column:phone_number;size:20;uniqueIndex:idx_users_phone"`
+	PhoneNumber     *string    `gorm:"column:phone_number;size:20;uniqueIndex:idx_users_phone"`
 	ProfilePhotoURL string     `gorm:"column:profile_photo_url"`
 	ContactEmail    string     `gorm:"column:contact_email;uniqueIndex"`
 	Role            string     `gorm:"column:role;size:50;not null;index:idx_users_role"`

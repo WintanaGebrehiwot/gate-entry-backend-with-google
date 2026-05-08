@@ -4752,7 +4752,6 @@ const docTemplate = `{
             "type": "object",
             "required": [
                 "email",
-                "employee_id",
                 "full_name",
                 "password"
             ],
