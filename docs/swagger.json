@@ -395,9 +395,10 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Creates a new device record with status \"pending_approval\". A QR token is auto‑generated if not provided.",
+                "description": "Creates a new device record with status \"pending_approval\".\nAccepts either JSON (with URLs) or multipart/form-data (with file uploads).",
                 "consumes": [
-                    "application/json"
+                    "application/json",
+                    "multipart/form-data"
                 ],
                 "produces": [
                     "application/json"
@@ -408,13 +409,66 @@
                 "summary": "Register a new device",
                 "parameters": [
                     {
-                        "description": "Device details (owner_id set from token)",
+                        "description": "Device details (JSON mode)",
                         "name": "request",
                         "in": "body",
-                        "required": true,
                         "schema": {
                             "$ref": "#/definitions/models.Device"
                         }
+                    },
+                    {
+                        "type": "string",
+                        "description": "owner_type (employee/visitor)",
+                        "name": "owner_type",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Device type",
+                        "name": "device_type",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Asset tag",
+                        "name": "asset_tag",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Brand",
+                        "name": "brand",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Model",
+                        "name": "model",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Serial number",
+                        "name": "serial_number",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "QR token (auto‑generated if omitted)",
+                        "name": "qr_token",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "file",
+                        "description": "Front photo (multipart only)",
+                        "name": "front_photo",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "file",
+                        "description": "Back photo (multipart only)",
+                        "name": "back_photo",
+                        "in": "formData"
                     }
                 ],
                 "responses": {
@@ -4678,6 +4732,9 @@
                 "asset_tag": {
                     "type": "string"
                 },
+                "back_photo_url": {
+                    "type": "string"
+                },
                 "brand": {
                     "type": "string"
                 },
@@ -4685,6 +4742,9 @@
                     "type": "string"
                 },
                 "device_type": {
+                    "type": "string"
+                },
+                "front_photo_url": {
                     "type": "string"
                 },
                 "id": {

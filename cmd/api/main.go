@@ -73,11 +73,14 @@ func main() {
 	auditLogRepo := repository.NewAuditLogRepository(db)
 	passwordResetRepo := repository.NewPasswordResetTokenRepository(db)
 	sessionRepo := repository.NewSessionRepository(db)
-	scheduleRepo := repository.NewScheduleRepository(db) // NEW
+	scheduleRepo := repository.NewScheduleRepository(db)
 
 	// 4. Setup Gin router
 	router := gin.Default()
 	router.SetTrustedProxies(nil)
+
+	// Serve static files (uploaded images)
+	router.Static("/uploads", "./uploads")
 
 	// CORS middleware – AllowCredentials must be true for cookies
 	router.Use(cors.New(cors.Config{
@@ -116,7 +119,6 @@ func main() {
 	// 5. Public routes (no authentication)
 	authGroup := router.Group("/auth")
 	{
-		// Updated: RegisterHandler now needs visitorRepo for cross‑table validation
 		authGroup.POST("/register", handlers.RegisterHandler(userRepo, accountRepo, visitorRepo))
 		authGroup.POST("/login", handlers.LoginHandler(cfg, userRepo, accountRepo, sessionRepo))
 		authGroup.POST("/refresh", handlers.RefreshTokenHandler(cfg, userRepo, sessionRepo))
@@ -137,7 +139,6 @@ func main() {
 
 		// ---------- User Management (admin only) ----------
 		protected.GET("/users", middleware.RequireRole("admin"), handlers.ListUsersHandler(userRepo))
-		// Updated: CreateUserHandler now accepts visitorRepo for cross‑table uniqueness
 		protected.POST("/users", middleware.RequireRole("admin"), handlers.CreateUserHandler(userRepo, accountRepo, visitorRepo))
 		protected.GET("/users/:id", middleware.RequireRole("admin"), handlers.GetUserHandler(userRepo))
 		protected.PUT("/users/:id", middleware.RequireRole("admin"), handlers.UpdateUserHandler(userRepo))
@@ -147,7 +148,7 @@ func main() {
 
 		// ---------- Permissions Management ----------
 		protected.GET("/users/:id/permissions", middleware.RequirePermission(types.PermManageUsers), handlers.GetUserPermissionsHandler(userRepo))
-		protected.PUT("/users/:id/permissions", middleware.RequireRole("admin"), handlers.UpdateUserPermissionsHandler(userRepo)) // Admin access; internally checks super admin
+		protected.PUT("/users/:id/permissions", middleware.RequireRole("admin"), handlers.UpdateUserPermissionsHandler(userRepo))
 
 		// ---------- Gates ----------
 		protected.GET("/gates", handlers.ListGatesHandler(gateRepo))
@@ -160,7 +161,7 @@ func main() {
 		// ---------- Devices ----------
 		protected.GET("/devices", handlers.ListDevicesHandler(deviceRepo))
 		protected.GET("/devices/pending", middleware.RequireRole("admin", "security_manager"), handlers.ListPendingDevicesHandler(deviceRepo))
-		protected.POST("/devices", handlers.RegisterDeviceHandler(deviceRepo))
+		protected.POST("/devices", handlers.RegisterDeviceHandler(deviceRepo, cfg))
 		protected.GET("/devices/:id", handlers.GetDeviceHandler(deviceRepo))
 		protected.PUT("/devices/:id", middleware.RequireRole("admin"), handlers.UpdateDeviceHandler(deviceRepo))
 		protected.PATCH("/devices/:id", handlers.PatchDeviceHandler(deviceRepo))
@@ -173,7 +174,6 @@ func main() {
 		visitorGroup.Use(middleware.RequireRole("guard", "admin"))
 		{
 			visitorGroup.GET("", handlers.ListVisitorsHandler(visitorRepo))
-			// Updated: handlers take userRepo for cross‑table uniqueness validation
 			visitorGroup.POST("", handlers.CreateVisitorHandler(visitorRepo, userRepo))
 			visitorGroup.GET("/:id", handlers.GetVisitorHandler(visitorRepo))
 			visitorGroup.PUT("/:id", handlers.UpdateVisitorHandler(visitorRepo, userRepo))

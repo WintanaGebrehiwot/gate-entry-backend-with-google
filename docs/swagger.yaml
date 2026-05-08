@@ -468,11 +468,15 @@ definitions:
     properties:
       asset_tag:
         type: string
+      back_photo_url:
+        type: string
       brand:
         type: string
       created_at:
         type: string
       device_type:
+        type: string
+      front_photo_url:
         type: string
       id:
         type: string
@@ -811,15 +815,52 @@ paths:
     post:
       consumes:
       - application/json
-      description: Creates a new device record with status "pending_approval". A QR
-        token is auto‑generated if not provided.
+      - multipart/form-data
+      description: |-
+        Creates a new device record with status "pending_approval".
+        Accepts either JSON (with URLs) or multipart/form-data (with file uploads).
       parameters:
-      - description: Device details (owner_id set from token)
+      - description: Device details (JSON mode)
         in: body
         name: request
-        required: true
         schema:
           $ref: '#/definitions/models.Device'
+      - description: owner_type (employee/visitor)
+        in: formData
+        name: owner_type
+        type: string
+      - description: Device type
+        in: formData
+        name: device_type
+        type: string
+      - description: Asset tag
+        in: formData
+        name: asset_tag
+        type: string
+      - description: Brand
+        in: formData
+        name: brand
+        type: string
+      - description: Model
+        in: formData
+        name: model
+        type: string
+      - description: Serial number
+        in: formData
+        name: serial_number
+        type: string
+      - description: QR token (auto‑generated if omitted)
+        in: formData
+        name: qr_token
+        type: string
+      - description: Front photo (multipart only)
+        in: formData
+        name: front_photo
+        type: file
+      - description: Back photo (multipart only)
+        in: formData
+        name: back_photo
+        type: file
       produces:
       - application/json
       responses:

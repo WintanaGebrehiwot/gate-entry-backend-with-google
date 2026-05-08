@@ -1,9 +1,14 @@
 package handlers
 
 import (
+	"fmt"
+	"mime/multipart"
 	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 
+	"gate_entry/internal/config"
 	"gate_entry/internal/helpers"
 	"gate_entry/internal/middleware"
 	"gate_entry/internal/models"
@@ -28,6 +33,8 @@ func deviceToResponse(d *models.Device) types.DeviceResponse {
 		SerialNumber: d.SerialNumber,
 		QRToken:      d.QRToken,
 		Status:       d.Status,
+		FrontPhotoURL: d.FrontPhotoURL,  
+		BackPhotoURL:  d.BackPhotoURL,
 		CreatedAt:    d.CreatedAt.Format(time.RFC3339),
 		UpdatedAt:    d.UpdatedAt.Format(time.RFC3339),
 	}
@@ -125,39 +132,123 @@ func ListPendingDevicesHandler(deviceRepo repository.DeviceRepository) gin.Handl
 
 // RegisterDeviceHandler godoc
 // @Summary      Register a new device
-// @Description  Creates a new device record with status "pending_approval". A QR token is auto‑generated if not provided.
+// @Description  Creates a new device record with status "pending_approval".
+// @Description  Accepts either JSON (with URLs) or multipart/form-data (with file uploads).
 // @Tags         devices
-// @Accept       json
+// @Accept       json,multipart/form-data
 // @Produce      json
-// @Param        request  body      models.Device  true  "Device details (owner_id set from token)"
-// @Success      201      {object}  response.ApiResponse{data=types.DeviceResponse}
-// @Failure      400      {object}  response.ApiResponse
-// @Failure      500      {object}  response.ApiResponse
+// @Param        request      body      models.Device  false  "Device details (JSON mode)"
+// @Param        owner_type   formData  string         false  "owner_type (employee/visitor)"
+// @Param        device_type  formData  string         false  "Device type"
+// @Param        asset_tag    formData  string         false  "Asset tag"
+// @Param        brand        formData  string         false  "Brand"
+// @Param        model        formData  string         false  "Model"
+// @Param        serial_number formData string         false  "Serial number"
+// @Param        qr_token     formData  string         false  "QR token (auto‑generated if omitted)"
+// @Param        front_photo  formData  file           false  "Front photo (multipart only)"
+// @Param        back_photo   formData  file           false  "Back photo (multipart only)"
+// @Success      201          {object}  response.ApiResponse{data=types.DeviceResponse}
+// @Failure      400          {object}  response.ApiResponse
+// @Failure      500          {object}  response.ApiResponse
 // @Security     BearerAuth
 // @Router       /api/v1/devices [post]
-func RegisterDeviceHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc {
+func RegisterDeviceHandler(
+	deviceRepo repository.DeviceRepository,
+	cfg *config.Config,
+) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		contentType := c.GetHeader("Content-Type")
 		var device models.Device
-		if err := c.ShouldBindJSON(&device); err != nil {
-			response.ValidationError(c, err.Error(), "")
-			return
-		}
 
-		// Owner is set from the authenticated user
+		// Owner from token
 		if userIDStr, ok := middleware.GetUserID(c); ok {
 			if uid, err := uuid.Parse(userIDStr); err == nil {
 				device.OwnerID = uid
 			}
 		}
-
 		device.Status = "pending_approval"
 		device.CreatedAt = time.Now()
 		device.UpdatedAt = time.Now()
 
-		// Auto‑generate QR token if not provided
-		if device.QRToken == nil {
+		// ---- JSON mode (existing behaviour) ----
+		if contentType == "application/json" {
+			if err := c.ShouldBindJSON(&device); err != nil {
+				response.ValidationError(c, err.Error(), "")
+				return
+			}
+			if device.QRToken == nil {
+				token := uuid.New().String()
+				device.QRToken = &token
+			}
+			if err := deviceRepo.Create(c.Request.Context(), &device); err != nil {
+				response.InternalError(c, "Failed to register device")
+				return
+			}
+			response.Created(c, "Device registered", deviceToResponse(&device))
+			return
+		}
+
+		// ---- Multipart form-data mode ----
+		if err := c.Request.ParseMultipartForm(32 << 20); err != nil {
+			response.ValidationError(c, "Failed to parse form data: "+err.Error(), "")
+			return
+		}
+
+		// Text fields
+		device.OwnerType = c.PostForm("owner_type")
+		device.DeviceType = c.PostForm("device_type")
+		if assetTag := c.PostForm("asset_tag"); assetTag != "" {
+			device.AssetTag = &assetTag
+		}
+		device.Brand = c.PostForm("brand")
+		device.Model = c.PostForm("model")
+		device.SerialNumber = c.PostForm("serial_number")
+		if qrToken := c.PostForm("qr_token"); qrToken != "" {
+			device.QRToken = &qrToken
+		} else {
 			token := uuid.New().String()
 			device.QRToken = &token
+		}
+
+		// Create upload directory
+		uploadPath := cfg.UploadPath + "/devices"
+		if err := os.MkdirAll(uploadPath, 0755); err != nil {
+			response.InternalError(c, "Failed to create upload directory")
+			return
+		}
+
+		saveFile := func(fileHeader *multipart.FileHeader) (string, error) {
+			if fileHeader == nil {
+				return "", nil
+			}
+			ext := filepath.Ext(fileHeader.Filename)
+			if ext == "" {
+				ext = ".jpg"
+			}
+			filename := uuid.New().String() + ext
+			dst := filepath.Join(uploadPath, filename)
+			if err := c.SaveUploadedFile(fileHeader, dst); err != nil {
+				return "", err
+			}
+			url := fmt.Sprintf("%s/uploads/devices/%s", cfg.BaseURL, filename)
+			return url, nil
+		}
+
+		if frontFile, err := c.FormFile("front_photo"); err == nil {
+			url, err := saveFile(frontFile)
+			if err != nil {
+				response.InternalError(c, "Failed to save front photo")
+				return
+			}
+			device.FrontPhotoURL = url
+		}
+		if backFile, err := c.FormFile("back_photo"); err == nil {
+			url, err := saveFile(backFile)
+			if err != nil {
+				response.InternalError(c, "Failed to save back photo")
+				return
+			}
+			device.BackPhotoURL = url
 		}
 
 		if err := deviceRepo.Create(c.Request.Context(), &device); err != nil {
@@ -433,18 +524,15 @@ func GenerateStickerHandler(deviceRepo repository.DeviceRepository) gin.HandlerF
 			return
 		}
 
-		// Safely get asset tag
 		assetTag := "N/A"
 		if device.AssetTag != nil {
 			assetTag = *device.AssetTag
 		}
-		// Safely get QR token
 		qrToken := "N/A"
 		if device.QRToken != nil {
 			qrToken = *device.QRToken
 		}
 
-		// Return HTML sticker
 		c.Header("Content-Type", "text/html")
 		c.String(http.StatusOK, `<html>
 <head><title>Device Sticker</title></head>

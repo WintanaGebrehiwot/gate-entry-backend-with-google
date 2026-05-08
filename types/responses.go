@@ -39,6 +39,8 @@ type DeviceResponse struct {
 	SerialNumber    string    `json:"serial_number"`
 	QRToken         *string   `json:"qr_token,omitempty"`
 	Status          string    `json:"status"`
+	FrontPhotoURL   string    `json:"front_photo_url,omitempty"`  
+	BackPhotoURL    string    `json:"back_photo_url,omitempty"`
 	RejectionReason string    `json:"rejection_reason,omitempty"`
 	CreatedAt       string    `json:"created_at"`
 	UpdatedAt       string    `json:"updated_at"`
