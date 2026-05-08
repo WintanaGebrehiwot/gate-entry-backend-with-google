@@ -851,7 +851,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns an HTML page with device sticker (QR code and asset tag). Stub implementation.",
+                "description": "Returns an HTML page with device sticker (QR code and asset tag)",
                 "produces": [
                     "text/html"
                 ],

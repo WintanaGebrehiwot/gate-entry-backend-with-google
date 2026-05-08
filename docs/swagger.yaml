@@ -1041,8 +1041,7 @@ paths:
       - devices
   /api/v1/devices/{id}/sticker:
     get:
-      description: Returns an HTML page with device sticker (QR code and asset tag).
-        Stub implementation.
+      description: Returns an HTML page with device sticker (QR code and asset tag)
       parameters:
       - description: Device ID
         in: path

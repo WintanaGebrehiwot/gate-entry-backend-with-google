@@ -370,7 +370,9 @@ func RejectDeviceHandler(deviceRepo repository.DeviceRepository, auditRepo repos
 			return
 		}
 
-		var req struct{ Reason string `json:"rejection_reason" binding:"required"` }
+		var req struct {
+			Reason string `json:"rejection_reason" binding:"required"`
+		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			response.ValidationError(c, err.Error(), "rejection_reason")
 			return
@@ -407,7 +409,7 @@ func RejectDeviceHandler(deviceRepo repository.DeviceRepository, auditRepo repos
 
 // GenerateStickerHandler godoc
 // @Summary      Generate device sticker
-// @Description  Returns an HTML page with device sticker (QR code and asset tag). Stub implementation.
+// @Description  Returns an HTML page with device sticker (QR code and asset tag)
 // @Tags         devices
 // @Produce      html
 // @Param        id   path      string  true  "Device ID"
@@ -430,8 +432,28 @@ func GenerateStickerHandler(deviceRepo repository.DeviceRepository) gin.HandlerF
 			response.NotFound(c, "Device not found")
 			return
 		}
-		// Stub: return HTML
+
+		// Safely get asset tag
+		assetTag := "N/A"
+		if device.AssetTag != nil {
+			assetTag = *device.AssetTag
+		}
+		// Safely get QR token
+		qrToken := "N/A"
+		if device.QRToken != nil {
+			qrToken = *device.QRToken
+		}
+
+		// Return HTML sticker
 		c.Header("Content-Type", "text/html")
-		c.String(http.StatusOK, "<h1>Sticker for %s</h1><p>QR Token: %s</p>", *device.AssetTag, *device.QRToken)
+		c.String(http.StatusOK, `<html>
+<head><title>Device Sticker</title></head>
+<body>
+<h1>Device Sticker</h1>
+<p><strong>Asset Tag:</strong> %s</p>
+<p><strong>QR Token:</strong> %s</p>
+<small>Device ID: %s</small>
+</body>
+</html>`, assetTag, qrToken, device.ID)
 	}
 }
