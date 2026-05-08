@@ -165,7 +165,7 @@ func PatchProfileHandler(userRepo repository.UserRepository, accountRepo reposit
 // @Summary      Get own registered devices
 // @Tags         users
 // @Produce      json
-// @Success      200  {object}  response.ApiResponse{data=[]models.Device}
+// @Success      200  {object}  response.ApiResponse{data=[]types.DeviceResponse}
 // @Failure      401  {object}  response.ApiResponse
 // @Security     BearerAuth
 // @Router       /api/v1/users/me/devices [get]
@@ -187,7 +187,13 @@ func GetMyDevicesHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc
 			response.InternalError(c, "Failed to fetch devices")
 			return
 		}
-		response.Success(c, "Devices fetched", devices)
+
+		// Convert to response type
+		out := make([]types.DeviceResponse, len(devices))
+		for i, d := range devices {
+			out[i] = deviceToResponse(&d)
+		}
+		response.Success(c, "Devices fetched", out)
 	}
 }
 
@@ -234,9 +240,8 @@ func ListUsersHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 // CreateUserHandler godoc
 // @Summary      Create a new user (admin only)
 // @Description  Creates a user with a specified role and an email/password account.
-//
-//	Validates strict roles (employee, admin, guard) and cross-table uniqueness.
-//
+//               Validates strict roles (employee, admin, guard) and cross-table uniqueness.
+//               Employee ID is optional – leave it empty to store as NULL.
 // @Tags         users
 // @Accept       json
 // @Produce      json
@@ -247,7 +252,11 @@ func ListUsersHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 // @Failure      500      {object}  response.ApiResponse
 // @Security     BearerAuth
 // @Router       /api/v1/users [post]
-func CreateUserHandler(userRepo repository.UserRepository, accountRepo repository.AccountRepository, visitorRepo repository.VisitorRepository) gin.HandlerFunc {
+func CreateUserHandler(
+	userRepo repository.UserRepository,
+	accountRepo repository.AccountRepository,
+	visitorRepo repository.VisitorRepository,
+) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var req types.CreateUserRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
@@ -267,23 +276,26 @@ func CreateUserHandler(userRepo repository.UserRepository, accountRepo repositor
 		}
 
 		// Cross-table uniqueness validation
-		if err := validateUniqueFields(c.Request.Context(), userRepo, visitorRepo, req.Email, req.PhoneNumber, req.NationalID); err != nil {
+		if err := validateUniqueFields(c.Request.Context(), userRepo, visitorRepo,
+			req.Email, req.PhoneNumber, req.NationalID); err != nil {
 			response.Error(c, http.StatusConflict, err.Error(), "DUPLICATE_FIELD", err.Error(), "")
 			return
 		}
 
-		// Check email uniqueness (already covered by validateUniqueFields, but keep as fallback)
+		// Check email uniqueness (redundant but safe)
 		existing, _ := userRepo.GetByEmail(c.Request.Context(), req.Email)
 		if existing != nil {
 			response.Error(c, http.StatusConflict, "Email already registered", "EMAIL_EXISTS", "Email already registered", "email")
 			return
 		}
 
-		// Check employee ID uniqueness
-		existingEmp, _ := userRepo.GetByEmployeeID(c.Request.Context(), req.EmployeeID)
-		if existingEmp != nil {
-			response.Error(c, http.StatusConflict, "Employee ID already exists", "EMPLOYEE_ID_EXISTS", "Employee ID already registered", "employee_id")
-			return
+		// Check employee ID uniqueness only if provided
+		if req.EmployeeID != "" {
+			existingEmp, _ := userRepo.GetByEmployeeID(c.Request.Context(), req.EmployeeID)
+			if existingEmp != nil {
+				response.Error(c, http.StatusConflict, "Employee ID already exists", "EMPLOYEE_ID_EXISTS", "Employee ID already registered", "employee_id")
+				return
+			}
 		}
 
 		// Hash password
@@ -304,8 +316,11 @@ func CreateUserHandler(userRepo repository.UserRepository, accountRepo repositor
 			PhoneNumber:  req.PhoneNumber,
 			ContactEmail: req.Email,
 			Role:         role,
-			EmployeeID:   req.EmployeeID,
 			IsActive:     true,
+		}
+		// Optional employee ID – set pointer or leave nil
+		if req.EmployeeID != "" {
+			user.EmployeeID = &req.EmployeeID
 		}
 		if req.NationalID != "" {
 			user.NationalID = &req.NationalID
@@ -683,14 +698,15 @@ func UpdateUserPermissionsHandler(userRepo repository.UserRepository) gin.Handle
 // ---------- Helpers ----------
 func userToResponse(u *models.User) types.UserResponse {
 	return types.UserResponse{
-		ID:           u.ID,
-		FullName:     u.FullName,
-		Email:        u.ContactEmail,
-		PhoneNumber:  u.PhoneNumber,
-		Role:         u.Role,
-		EmployeeID:   u.EmployeeID,
-		NationalID:   u.NationalID,
-		IsSuperAdmin: u.IsSuperAdmin,
-		Permissions:  u.Permissions,
+		ID:              u.ID,
+		FullName:        u.FullName,
+		Email:           u.ContactEmail,
+		PhoneNumber:     u.PhoneNumber,
+		Role:            u.Role,
+		EmployeeID:      u.EmployeeID,          // *string – nil if absent
+		NationalID:      u.NationalID,
+		ProfilePhotoURL: u.ProfilePhotoURL,    // now included
+		IsSuperAdmin:    u.IsSuperAdmin,
+		Permissions:     u.Permissions,
 	}
 }

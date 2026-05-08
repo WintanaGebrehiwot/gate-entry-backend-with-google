@@ -108,6 +108,7 @@ type ScanEventRepository interface {
 	ListByGuardAndTimeRange(ctx context.Context, guardID uuid.UUID, start, end time.Time) ([]models.ScanEvent, error)
 	ListRecent(ctx context.Context, limit int) ([]models.ScanEvent, error)
 	CountToday(ctx context.Context) (int64, error)
+	CountTodayByAction(ctx context.Context, action string) (int64, error) // NEW
 }
 
 type ScanEventFilter struct {

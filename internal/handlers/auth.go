@@ -23,6 +23,7 @@ import (
 // RegisterHandler godoc
 // @Summary      Register a new employee
 // @Description  Creates a user account with role "employee" and an email/password account.
+//               Employee ID is optional – leave empty to store as NULL.
 //               Enforces cross‑table uniqueness for email, phone, and national ID.
 // @Tags         auth
 // @Accept       json
@@ -72,8 +73,11 @@ func RegisterHandler(
 			PhoneNumber:  req.PhoneNumber,
 			ContactEmail: req.Email,
 			Role:         types.RoleEmployee,
-			EmployeeID:   req.EmployeeID,
 			IsActive:     true,
+		}
+		// Optional employee ID
+		if req.EmployeeID != "" {
+			user.EmployeeID = &req.EmployeeID
 		}
 		if req.NationalID != "" {
 			user.NationalID = &req.NationalID
@@ -103,7 +107,7 @@ func RegisterHandler(
 
 // LoginHandler godoc
 // @Summary      Login
-// @Description  Authenticate user and return an access token and refresh token
+// @Description  Authenticate user and return an access token, refresh token, and user profile (including profile photo)
 // @Tags         auth
 // @Accept       json
 // @Produce      json
@@ -185,6 +189,7 @@ func LoginHandler(
 			return
 		}
 
+		// Profile photo included via userToResponse
 		response.Success(c, "Login successful", gin.H{
 			"access_token":  accessTokenString,
 			"refresh_token": refreshToken,

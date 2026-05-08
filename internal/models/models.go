@@ -46,7 +46,7 @@ type User struct {
 	Role            string     `gorm:"column:role;size:50;not null;index:idx_users_role"`
 	Permissions     JSONB      `gorm:"column:permissions;type:jsonb;default:'{}'"`
 	IsActive        bool       `gorm:"column:is_active;default:true"`
-	EmployeeID      string     `gorm:"column:employee_id;size:50;not null;uniqueIndex"`
+	EmployeeID      *string    `gorm:"column:employee_id;size:50;uniqueIndex"`
 	NationalID      *string    `gorm:"column:national_id;size:50;uniqueIndex:idx_users_national_id"`
 	IsSuperAdmin    bool       `gorm:"column:is_super_admin;default:false"`
 	AssignedGateID  *uuid.UUID `gorm:"column:assigned_gate_id;type:uuid;index"`

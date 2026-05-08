@@ -201,6 +201,7 @@ func main() {
 		// ---------- Dashboard (admin only) ----------
 		protected.GET("/dashboard/stats", middleware.RequireRole("admin"), handlers.DashboardStatsHandler(deviceRepo, visitRepo, scanEventRepo))
 		protected.GET("/dashboard/recent-scans", middleware.RequireRole("admin"), handlers.RecentScansHandler(scanEventRepo))
+		protected.GET("/dashboard/daily-log-stats", middleware.RequireRole("admin"), handlers.DailyLogStatsHandler(scanEventRepo))
 
 		// ---------- Audit Logs (admin only) ----------
 		protected.GET("/audit-logs", middleware.RequireRole("admin"), handlers.ListAuditLogsHandler(auditLogRepo))
