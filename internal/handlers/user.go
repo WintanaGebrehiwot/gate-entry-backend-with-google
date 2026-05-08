@@ -1,8 +1,12 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 
+	"gate_entry/internal/config"
 	"gate_entry/internal/helpers"
 	"gate_entry/internal/middleware"
 	"gate_entry/internal/models"
@@ -165,7 +169,7 @@ func PatchProfileHandler(userRepo repository.UserRepository, accountRepo reposit
 // @Summary      Get own registered devices
 // @Tags         users
 // @Produce      json
-// @Success      200  {object}  response.ApiResponse{data=[]models.Device}
+// @Success      200  {object}  response.ApiResponse{data=[]types.DeviceResponse}
 // @Failure      401  {object}  response.ApiResponse
 // @Security     BearerAuth
 // @Router       /api/v1/users/me/devices [get]
@@ -187,7 +191,105 @@ func GetMyDevicesHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc
 			response.InternalError(c, "Failed to fetch devices")
 			return
 		}
-		response.Success(c, "Devices fetched", devices)
+
+		// Convert to response type
+		out := make([]types.DeviceResponse, len(devices))
+		for i, d := range devices {
+			out[i] = deviceToResponse(&d)
+		}
+		response.Success(c, "Devices fetched", out)
+	}
+}
+
+// UploadProfilePhotoHandler godoc
+// @Summary      Upload profile photo
+// @Description  Uploads a profile photo for the authenticated user (multipart/form-data only)
+// @Tags         users
+// @Accept       multipart/form-data
+// @Produce      json
+// @Param        profile_photo  formData  file  true  "Profile photo image file"
+// @Success      200  {object}  response.ApiResponse{data=types.UserResponse}
+// @Failure      400  {object}  response.ApiResponse
+// @Failure      401  {object}  response.ApiResponse
+// @Failure      500  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/users/me/profile-photo [post]
+func UploadProfilePhotoHandler(
+	userRepo repository.UserRepository,
+	cfg *config.Config,
+) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		// Get authenticated user ID
+		userIDStr, ok := middleware.GetUserID(c)
+		if !ok {
+			response.Unauthorized(c, "Authentication required")
+			return
+		}
+		userID, err := uuid.Parse(userIDStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid user ID", "")
+			return
+		}
+
+		// Get user from DB
+		user, err := userRepo.GetByID(c.Request.Context(), userID)
+		if err != nil || user == nil {
+			response.NotFound(c, "User not found")
+			return
+		}
+
+		// Parse multipart form (max 5 MB)
+		if err := c.Request.ParseMultipartForm(5 << 20); err != nil {
+			response.ValidationError(c, "Failed to parse form data: "+err.Error(), "")
+			return
+		}
+
+		// Get the uploaded file
+		file, err := c.FormFile("profile_photo")
+		if err != nil {
+			response.ValidationError(c, "Profile photo is required", "profile_photo")
+			return
+		}
+
+		// Validate file type (optional but recommended)
+		contentType := file.Header.Get("Content-Type")
+		if contentType != "image/jpeg" && contentType != "image/jpg" && contentType != "image/png" && contentType != "image/webp" {
+			response.ValidationError(c, "Only JPEG, PNG, or WEBP images are allowed", "profile_photo")
+			return
+		}
+
+		// Create upload directory if not exists
+		uploadPath := cfg.UploadPath + "/profiles"
+		if err := os.MkdirAll(uploadPath, 0755); err != nil {
+			response.InternalError(c, "Failed to create upload directory")
+			return
+		}
+
+		// Generate unique filename
+		ext := filepath.Ext(file.Filename)
+		if ext == "" {
+			ext = ".jpg"
+		}
+		filename := uuid.New().String() + ext
+		dst := filepath.Join(uploadPath, filename)
+
+		// Save file
+		if err := c.SaveUploadedFile(file, dst); err != nil {
+			response.InternalError(c, "Failed to save profile photo")
+			return
+		}
+
+		// Build public URL
+		photoURL := fmt.Sprintf("%s/uploads/profiles/%s", cfg.BaseURL, filename)
+
+		// Update user's profile photo URL
+		user.ProfilePhotoURL = photoURL
+		if err := userRepo.Update(c.Request.Context(), user); err != nil {
+			response.InternalError(c, "Failed to update profile photo")
+			return
+		}
+
+		response.Success(c, "Profile photo updated", userToResponse(user))
 	}
 }
 
@@ -236,6 +338,7 @@ func ListUsersHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 // @Description  Creates a user with a specified role and an email/password account.
 //
 //	Validates strict roles (employee, admin, guard) and cross-table uniqueness.
+//	Employee ID is optional – leave it empty to store as NULL.
 //
 // @Tags         users
 // @Accept       json
@@ -247,7 +350,11 @@ func ListUsersHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 // @Failure      500      {object}  response.ApiResponse
 // @Security     BearerAuth
 // @Router       /api/v1/users [post]
-func CreateUserHandler(userRepo repository.UserRepository, accountRepo repository.AccountRepository, visitorRepo repository.VisitorRepository) gin.HandlerFunc {
+func CreateUserHandler(
+	userRepo repository.UserRepository,
+	accountRepo repository.AccountRepository,
+	visitorRepo repository.VisitorRepository,
+) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var req types.CreateUserRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
@@ -267,23 +374,26 @@ func CreateUserHandler(userRepo repository.UserRepository, accountRepo repositor
 		}
 
 		// Cross-table uniqueness validation
-		if err := validateUniqueFields(c.Request.Context(), userRepo, visitorRepo, req.Email, req.PhoneNumber, req.NationalID); err != nil {
+		if err := validateUniqueFields(c.Request.Context(), userRepo, visitorRepo,
+			req.Email, req.PhoneNumber, req.NationalID); err != nil {
 			response.Error(c, http.StatusConflict, err.Error(), "DUPLICATE_FIELD", err.Error(), "")
 			return
 		}
 
-		// Check email uniqueness (already covered by validateUniqueFields, but keep as fallback)
+		// Check email uniqueness (redundant but safe)
 		existing, _ := userRepo.GetByEmail(c.Request.Context(), req.Email)
 		if existing != nil {
 			response.Error(c, http.StatusConflict, "Email already registered", "EMAIL_EXISTS", "Email already registered", "email")
 			return
 		}
 
-		// Check employee ID uniqueness
-		existingEmp, _ := userRepo.GetByEmployeeID(c.Request.Context(), req.EmployeeID)
-		if existingEmp != nil {
-			response.Error(c, http.StatusConflict, "Employee ID already exists", "EMPLOYEE_ID_EXISTS", "Employee ID already registered", "employee_id")
-			return
+		// Check employee ID uniqueness only if provided
+		if req.EmployeeID != "" {
+			existingEmp, _ := userRepo.GetByEmployeeID(c.Request.Context(), req.EmployeeID)
+			if existingEmp != nil {
+				response.Error(c, http.StatusConflict, "Employee ID already exists", "EMPLOYEE_ID_EXISTS", "Employee ID already registered", "employee_id")
+				return
+			}
 		}
 
 		// Hash password
@@ -301,11 +411,14 @@ func CreateUserHandler(userRepo repository.UserRepository, accountRepo repositor
 
 		user := &models.User{
 			FullName:     req.FullName,
-			PhoneNumber:  req.PhoneNumber,
+			PhoneNumber:  &req.PhoneNumber,
 			ContactEmail: req.Email,
 			Role:         role,
-			EmployeeID:   req.EmployeeID,
 			IsActive:     true,
+		}
+		// Optional employee ID – set pointer or leave nil
+		if req.EmployeeID != "" {
+			user.EmployeeID = &req.EmployeeID
 		}
 		if req.NationalID != "" {
 			user.NationalID = &req.NationalID
@@ -683,14 +796,15 @@ func UpdateUserPermissionsHandler(userRepo repository.UserRepository) gin.Handle
 // ---------- Helpers ----------
 func userToResponse(u *models.User) types.UserResponse {
 	return types.UserResponse{
-		ID:           u.ID,
-		FullName:     u.FullName,
-		Email:        u.ContactEmail,
-		PhoneNumber:  u.PhoneNumber,
-		Role:         u.Role,
-		EmployeeID:   u.EmployeeID,
-		NationalID:   u.NationalID,
-		IsSuperAdmin: u.IsSuperAdmin,
-		Permissions:  u.Permissions,
+		ID:              u.ID,
+		FullName:        u.FullName,
+		Email:           u.ContactEmail,
+		PhoneNumber:     *u.PhoneNumber,
+		Role:            u.Role,
+		EmployeeID:      u.EmployeeID, // *string – nil if absent
+		NationalID:      u.NationalID,
+		ProfilePhotoURL: u.ProfilePhotoURL, // now included
+		IsSuperAdmin:    u.IsSuperAdmin,
+		Permissions:     u.Permissions,
 	}
 }

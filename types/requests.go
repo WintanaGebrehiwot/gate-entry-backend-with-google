@@ -12,7 +12,7 @@ type RegisterRequest struct {
 	Email       string `json:"email" binding:"required,email"`
 	Password    string `json:"password" binding:"required,min=6"`
 	PhoneNumber string `json:"phone_number"`
-	EmployeeID  string `json:"employee_id" binding:"required"`
+	EmployeeID  string `json:"employee_id"`
 	NationalID  string `json:"national_id"` // optional
 }
 

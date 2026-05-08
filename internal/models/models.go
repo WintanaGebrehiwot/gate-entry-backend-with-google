@@ -40,13 +40,13 @@ func (j *JSONB) Scan(value interface{}) error {
 type User struct {
 	ID              uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
 	FullName        string     `gorm:"column:full_name;not null"`
-	PhoneNumber     string     `gorm:"column:phone_number;size:20;uniqueIndex:idx_users_phone"`
+	PhoneNumber     *string    `gorm:"column:phone_number;size:20;uniqueIndex:idx_users_phone"`
 	ProfilePhotoURL string     `gorm:"column:profile_photo_url"`
 	ContactEmail    string     `gorm:"column:contact_email;uniqueIndex"`
 	Role            string     `gorm:"column:role;size:50;not null;index:idx_users_role"`
 	Permissions     JSONB      `gorm:"column:permissions;type:jsonb;default:'{}'"`
 	IsActive        bool       `gorm:"column:is_active;default:true"`
-	EmployeeID      string     `gorm:"column:employee_id;size:50;not null;uniqueIndex"`
+	EmployeeID      *string    `gorm:"column:employee_id;size:50;uniqueIndex"`
 	NationalID      *string    `gorm:"column:national_id;size:50;uniqueIndex:idx_users_national_id"`
 	IsSuperAdmin    bool       `gorm:"column:is_super_admin;default:false"`
 	AssignedGateID  *uuid.UUID `gorm:"column:assigned_gate_id;type:uuid;index"`

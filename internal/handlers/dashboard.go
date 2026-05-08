@@ -49,3 +49,32 @@ func RecentScansHandler(scanRepo repository.ScanEventRepository) gin.HandlerFunc
 		response.Success(c, "Recent scans", events)
 	}
 }
+
+// DailyLogStatsHandler godoc
+// @Summary      Get today's entry & exit counts
+// @Description  Returns the number of entry scans and exit scans recorded today
+// @Tags         dashboard
+// @Produce      json
+// @Success      200  {object}  response.ApiResponse{data=object{entries=int,exits=int}}
+// @Failure      500  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/dashboard/daily-log-stats [get]
+func DailyLogStatsHandler(scanRepo repository.ScanEventRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		entries, err := scanRepo.CountTodayByAction(c.Request.Context(), "entry")
+		if err != nil {
+			response.InternalError(c, "Failed to count entries")
+			return
+		}
+		exits, err := scanRepo.CountTodayByAction(c.Request.Context(), "exit")
+		if err != nil {
+			response.InternalError(c, "Failed to count exits")
+			return
+		}
+
+		response.Success(c, "Daily log stats", gin.H{
+			"entries": entries,
+			"exits":   exits,
+		})
+	}
+}

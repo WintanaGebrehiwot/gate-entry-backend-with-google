@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS gates (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
--- 2. USERS (now includes national_id and is_super_admin)
+-- 2. USERS (employee_id is now optional, profile_photo_url added)
 CREATE TABLE IF NOT EXISTS users (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     full_name VARCHAR(255) NOT NULL,
@@ -22,9 +22,9 @@ CREATE TABLE IF NOT EXISTS users (
     role VARCHAR(50) NOT NULL,
     permissions JSONB DEFAULT '{}',
     is_active BOOLEAN DEFAULT TRUE,
-    employee_id VARCHAR(50) NOT NULL UNIQUE,
-    national_id VARCHAR(50),                           -- NEW
-    is_super_admin BOOLEAN NOT NULL DEFAULT FALSE,     -- NEW
+    employee_id VARCHAR(50) UNIQUE,                 -- no longer NOT NULL
+    national_id VARCHAR(50),
+    is_super_admin BOOLEAN NOT NULL DEFAULT FALSE,
     assigned_gate_id UUID,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS users (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_national_id ON users (national_id);
 
--- 3. VISITORS (now includes national_id)
+-- 3. VISITORS (unchanged)
 CREATE TABLE IF NOT EXISTS visitors (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     full_name VARCHAR(255) NOT NULL,
@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS visitors (
     email VARCHAR(255),
     company_name VARCHAR(255),
     id_card_number VARCHAR(100),
-    national_id VARCHAR(50),                           -- NEW
+    national_id VARCHAR(50),
     is_blacklisted BOOLEAN DEFAULT FALSE,
     blacklist_reason TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
@@ -149,7 +149,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     CONSTRAINT fk_audit_actor FOREIGN KEY (actor_id) REFERENCES users(id)
 );
 
--- 10. SESSIONS (new)
+-- 10. SESSIONS
 CREATE TABLE IF NOT EXISTS sessions (
     id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id       UUID NOT NULL,
@@ -164,7 +164,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_refresh_token ON sessions(refresh_token);
 
--- 11. SCHEDULES (new)
+-- 11. SCHEDULES
 CREATE TABLE IF NOT EXISTS schedules (
     id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     guard_id   UUID NOT NULL,
@@ -185,10 +185,10 @@ CREATE INDEX IF NOT EXISTS idx_schedules_time  ON schedules(start_time, end_time
 CREATE INDEX IF NOT EXISTS idx_schedules_status ON schedules(status);
 
 -- ============================================================
--- SEED DATA (keeping all existing passwords and relationships)
+-- SEED DATA (with profile photos and nullable employee_id)
 -- ============================================================
 
--- 1. INSERT GATES
+-- 1. GATES
 INSERT INTO gates (id, gate_name, location, description) VALUES
 ('11111111-1111-1111-1111-111111111101', 'Main Entrance', 'Building A Front', 'Primary entry point for employees'),
 ('11111111-1111-1111-1111-111111111102', 'Back Gate', 'Building A Rear', 'Loading dock access'),
@@ -201,20 +201,20 @@ INSERT INTO gates (id, gate_name, location, description) VALUES
 ('11111111-1111-1111-1111-111111111109', 'Emergency Exit South', 'Building A', 'Emergency only'),
 ('11111111-1111-1111-1111-111111111110', 'Rooftop Garden', 'Roof', 'Recreation area');
 
--- 2. INSERT USERS (added national_id and is_super_admin; Alice and Kelly are super admins)
-INSERT INTO users (id, full_name, phone_number, contact_email, role, permissions, is_active, employee_id, national_id, is_super_admin, assigned_gate_id, created_by) VALUES
-('22222222-2222-2222-2222-222222222201', 'Alice Admin', '555-0101', 'alice@example.com', 'admin', '{"manage_users": true}', TRUE, 'EMP001', 'NAT-001', TRUE, NULL, NULL),
-('22222222-2222-2222-2222-222222222202', 'Bob Guard', '555-0102', 'bob@example.com', 'guard', '{"scan": true}', TRUE, 'EMP002', 'NAT-002', FALSE, '11111111-1111-1111-1111-111111111101', '22222222-2222-2222-2222-222222222201'),
-('22222222-2222-2222-2222-222222222203', 'Charlie Guard', '555-0103', 'charlie@example.com', 'guard', '{"scan": true}', TRUE, 'EMP003', 'NAT-003', FALSE, '11111111-1111-1111-1111-111111111102', '22222222-2222-2222-2222-222222222201'),
-('22222222-2222-2222-2222-222222222204', 'Diana Employee', '555-0104', 'diana@example.com', 'employee', '{}', TRUE, 'EMP004', 'NAT-004', FALSE, NULL, '22222222-2222-2222-2222-222222222201'),
-('22222222-2222-2222-2222-222222222205', 'Evan Employee', '555-0105', 'evan@example.com', 'employee', '{}', TRUE, 'EMP005', 'NAT-005', FALSE, NULL, '22222222-2222-2222-2222-222222222201'),
-('22222222-2222-2222-2222-222222222207', 'George Guard', '555-0107', 'george@example.com', 'guard', '{"scan": true}', TRUE, 'EMP007', 'NAT-007', FALSE, '11111111-1111-1111-1111-111111111103', '22222222-2222-2222-2222-222222222201'),
-('22222222-2222-2222-2222-222222222210', 'Jill Inactive', '555-0110', 'jill@example.com', 'employee', '{}', FALSE, 'EMP010', 'NAT-010', FALSE, NULL, '22222222-2222-2222-2222-222222222201'),
-('22222222-2222-2222-2222-222222222211', 'Kelly Admin', '555-0111', 'kelly@example.com', 'admin', '{"manage_users": true}', TRUE, 'EMP011', 'NAT-011', TRUE, NULL, NULL),
-('22222222-2222-2222-2222-222222222212', 'Leo Guard', '555-0112', 'leo@example.com', 'guard', '{"scan": true}', TRUE, 'EMP012', 'NAT-012', FALSE, '11111111-1111-1111-1111-111111111104', '22222222-2222-2222-2222-222222222211'),
-('22222222-2222-2222-2222-222222222213', 'Maria Employee', '555-0113', 'maria@example.com', 'employee', '{}', TRUE, 'EMP013', 'NAT-013', FALSE, NULL, '22222222-2222-2222-2222-222222222211');
+-- 2. USERS (profile_photo_url added for everyone)
+INSERT INTO users (id, full_name, phone_number, profile_photo_url, contact_email, role, permissions, is_active, employee_id, national_id, is_super_admin, assigned_gate_id, created_by) VALUES
+('22222222-2222-2222-2222-222222222201', 'Alice Admin', '555-0101', 'https://placehold.net/4-800x600.png', 'alice@example.com', 'admin', '{"manage_users": true}', TRUE, 'EMP001', 'NAT-001', TRUE, NULL, NULL),
+('22222222-2222-2222-2222-222222222202', 'Bob Guard',   '555-0102', 'https://placehold.net/4-800x600.png', 'bob@example.com', 'guard', '{"scan": true}', TRUE, 'EMP002', 'NAT-002', FALSE, '11111111-1111-1111-1111-111111111101', '22222222-2222-2222-2222-222222222201'),
+('22222222-2222-2222-2222-222222222203', 'Charlie Guard', '555-0103', 'https://placehold.net/4-800x600.png', 'charlie@example.com', 'guard', '{"scan": true}', TRUE, 'EMP003', 'NAT-003', FALSE, '11111111-1111-1111-1111-111111111102', '22222222-2222-2222-2222-222222222201'),
+('22222222-2222-2222-2222-222222222204', 'Diana Employee', '555-0104', 'https://placehold.net/4-800x600.png', 'diana@example.com', 'employee', '{}', TRUE, 'EMP004', 'NAT-004', FALSE, NULL, '22222222-2222-2222-2222-222222222201'),
+('22222222-2222-2222-2222-222222222205', 'Evan Employee', '555-0105', 'https://placehold.net/4-800x600.png', 'evan@example.com', 'employee', '{}', TRUE, 'EMP005', 'NAT-005', FALSE, NULL, '22222222-2222-2222-2222-222222222201'),
+('22222222-2222-2222-2222-222222222207', 'George Guard',  '555-0107', 'https://placehold.net/4-800x600.png', 'george@example.com', 'guard', '{"scan": true}', TRUE, 'EMP007', 'NAT-007', FALSE, '11111111-1111-1111-1111-111111111103', '22222222-2222-2222-2222-222222222201'),
+('22222222-2222-2222-2222-222222222210', 'Jill Inactive', '555-0110', 'https://placehold.net/4-800x600.png', 'jill@example.com', 'employee', '{}', FALSE, 'EMP010', 'NAT-010', FALSE, NULL, '22222222-2222-2222-2222-222222222201'),
+('22222222-2222-2222-2222-222222222211', 'Kelly Admin',   '555-0111', 'https://placehold.net/4-800x600.png', 'kelly@example.com', 'admin', '{"manage_users": true}', TRUE, 'EMP011', 'NAT-011', TRUE, NULL, NULL),
+('22222222-2222-2222-2222-222222222212', 'Leo Guard',     '555-0112', 'https://placehold.net/4-800x600.png', 'leo@example.com', 'guard', '{"scan": true}', TRUE, 'EMP012', 'NAT-012', FALSE, '11111111-1111-1111-1111-111111111104', '22222222-2222-2222-2222-222222222211'),
+('22222222-2222-2222-2222-222222222213', 'Maria Employee', '555-0113', 'https://placehold.net/4-800x600.png', 'maria@example.com', 'employee', '{}', TRUE, 'EMP013', 'NAT-013', FALSE, NULL, '22222222-2222-2222-2222-222222222211');
 
--- 3. INSERT VISITORS (added national_id)
+-- 3. VISITORS (unchanged)
 INSERT INTO visitors (id, full_name, phone_number, email, company_name, id_card_number, national_id, is_blacklisted, blacklist_reason) VALUES
 ('33333333-3333-3333-3333-333333333301', 'Victor Vendor', '555-1001', 'victor@vendor.com', 'Tech Supplies Inc.', 'ID-V-001', 'NAT-V-001', FALSE, NULL),
 ('33333333-3333-3333-3333-333333333302', 'Sara Supplier', '555-1002', 'sara@logistics.com', 'Fast Logistics', 'ID-V-002', 'NAT-V-002', FALSE, NULL),
@@ -227,7 +227,7 @@ INSERT INTO visitors (id, full_name, phone_number, email, company_name, id_card_
 ('33333333-3333-3333-3333-333333333309', 'Quincy Guest', '555-1009', 'quincy@guest.com', 'Personal Visit', 'ID-V-009', 'NAT-V-009', FALSE, NULL),
 ('33333333-3333-3333-3333-333333333310', 'Rachel Rep', '555-1010', 'rachel@sales.com', 'Sales Force', 'ID-V-010', 'NAT-V-010', FALSE, NULL);
 
--- 4. INSERT DEVICES (unchanged, only valid owners)
+-- 4. DEVICES (unchanged)
 INSERT INTO devices (id, owner_id, owner_type, device_type, brand, model, serial_number, status, approved_by, created_by) VALUES
 ('44444444-4444-4444-4444-444444444401', '22222222-2222-2222-2222-222222222204', 'employee', 'Laptop', 'Dell', 'XPS 15', 'SN-DEL-001', 'approved', '22222222-2222-2222-2222-222222222201', '22222222-2222-2222-2222-222222222201'),
 ('44444444-4444-4444-4444-444444444402', '22222222-2222-2222-2222-222222222205', 'employee', 'Phone', 'Apple', 'iPhone 13', 'SN-IPH-002', 'approved', '22222222-2222-2222-2222-222222222201', '22222222-2222-2222-2222-222222222201'),
@@ -238,7 +238,7 @@ INSERT INTO devices (id, owner_id, owner_type, device_type, brand, model, serial
 ('44444444-4444-4444-4444-444444444409', '22222222-2222-2222-2222-222222222204', 'employee', 'Desktop', 'Custom', 'Gaming PC', 'SN-CUS-009', 'pending_approval', NULL, '22222222-2222-2222-2222-222222222201'),
 ('44444444-4444-4444-4444-444444444410', '33333333-3333-3333-3333-333333333306', 'visitor', 'Phone', 'Xiaomi', 'Mi 11', 'SN-XIA-010', 'approved', '22222222-2222-2222-2222-222222222203', '22222222-2222-2222-2222-222222222203');
 
--- 5. INSERT VISITS (unchanged)
+-- 5. VISITS (unchanged)
 INSERT INTO visits (id, visitor_id, purpose, valid_from, valid_until, status) VALUES
 ('55555555-5555-5555-5555-555555555501', '33333333-3333-3333-3333-333333333301', 'Delivery', '2025-04-23 09:00:00+00', '2025-04-23 17:00:00+00', 'active'),
 ('55555555-5555-5555-5555-555555555502', '33333333-3333-3333-3333-333333333302', 'Pickup', '2025-04-23 10:00:00+00', '2025-04-23 12:00:00+00', 'active'),
@@ -251,7 +251,7 @@ INSERT INTO visits (id, visitor_id, purpose, valid_from, valid_until, status) VA
 ('55555555-5555-5555-5555-555555555509', '33333333-3333-3333-3333-333333333309', 'Friend Visit', '2025-04-26 15:00:00+00', '2025-04-26 16:00:00+00', 'scheduled'),
 ('55555555-5555-5555-5555-555555555510', '33333333-3333-3333-3333-333333333310', 'Sales Pitch', '2025-04-27 10:00:00+00', '2025-04-27 11:00:00+00', 'scheduled');
 
--- 6. INSERT SCAN EVENTS (unchanged)
+-- 6. SCAN EVENTS (unchanged)
 INSERT INTO scan_events (id, device_id, user_id, guard_id, gate_id, action, is_successful, failure_reason) VALUES
 ('66666666-6666-6666-6666-666666666601', '44444444-4444-4444-4444-444444444401', '22222222-2222-2222-2222-222222222204', '22222222-2222-2222-2222-222222222202', '11111111-1111-1111-1111-111111111101', 'entry', TRUE, NULL),
 ('66666666-6666-6666-6666-666666666602', '44444444-4444-4444-4444-444444444403', NULL, '22222222-2222-2222-2222-222222222202', '11111111-1111-1111-1111-111111111101', 'entry', TRUE, NULL),
@@ -261,7 +261,7 @@ INSERT INTO scan_events (id, device_id, user_id, guard_id, gate_id, action, is_s
 ('66666666-6666-6666-6666-666666666607', '44444444-4444-4444-4444-444444444403', NULL, '22222222-2222-2222-2222-222222222202', '11111111-1111-1111-1111-111111111101', 'exit', TRUE, NULL),
 ('66666666-6666-6666-6666-666666666609', '44444444-4444-4444-4444-444444444406', NULL, '22222222-2222-2222-2222-222222222202', '11111111-1111-1111-1111-111111111101', 'entry', FALSE, 'Device rejected');
 
--- 7. INSERT ACCOUNTS (unchanged, same hashed password for all)
+-- 7. ACCOUNTS (unchanged)
 INSERT INTO accounts (id, user_id, provider, provider_user_id, email, password_hash) VALUES
 ('77777777-7777-7777-7777-777777777701', '22222222-2222-2222-2222-222222222201', 'email', 'alice@example.com', 'alice@example.com', '$2a$12$To.7VBCttV/fEAXdiOHSPuYmpnddzewRQ8TioQPpLMg2DMpd78b36'),
 ('77777777-7777-7777-7777-777777777702', '22222222-2222-2222-2222-222222222202', 'email', 'bob@example.com', 'bob@example.com', '$2a$12$To.7VBCttV/fEAXdiOHSPuYmpnddzewRQ8TioQPpLMg2DMpd78b36'),
@@ -274,7 +274,7 @@ INSERT INTO accounts (id, user_id, provider, provider_user_id, email, password_h
 ('77777777-7777-7777-7777-777777777712', '22222222-2222-2222-2222-222222222212', 'email', 'leo@example.com', 'leo@example.com', '$2a$12$To.7VBCttV/fEAXdiOHSPuYmpnddzewRQ8TioQPpLMg2DMpd78b36'),
 ('77777777-7777-7777-7777-777777777713', '22222222-2222-2222-2222-222222222213', 'email', 'maria@example.com', 'maria@example.com', '$2a$12$To.7VBCttV/fEAXdiOHSPuYmpnddzewRQ8TioQPpLMg2DMpd78b36');
 
--- 8. INSERT PASSWORD RESET TOKENS (unchanged)
+-- 8. PASSWORD RESET TOKENS (unchanged)
 INSERT INTO password_reset_tokens (id, user_id, token, expires_at, used_at) VALUES
 ('88888888-8888-8888-8888-888888888801', '22222222-2222-2222-2222-222222222201', 'token_reset_1', '2025-12-31 23:59:59+00', NULL),
 ('88888888-8888-8888-8888-888888888802', '22222222-2222-2222-2222-222222222202', 'token_reset_2', '2025-12-31 23:59:59+00', '2025-04-20 10:00:00+00'),
@@ -287,7 +287,7 @@ INSERT INTO password_reset_tokens (id, user_id, token, expires_at, used_at) VALU
 ('88888888-8888-8888-8888-888888888812', '22222222-2222-2222-2222-222222222212', 'token_reset_12', '2025-12-31 23:59:59+00', NULL),
 ('88888888-8888-8888-8888-888888888813', '22222222-2222-2222-2222-222222222213', 'token_reset_13', '2025-12-31 23:59:59+00', NULL);
 
--- 9. INSERT AUDIT LOGS (unchanged)
+-- 9. AUDIT LOGS (unchanged)
 INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, details) VALUES
 ('99999999-9999-9999-9999-999999999901', '22222222-2222-2222-2222-222222222201', 'USER_CREATE', 'User', '22222222-2222-2222-2222-222222222202', '{"ip": "192.168.1.10"}'),
 ('99999999-9999-9999-9999-999999999902', '22222222-2222-2222-2222-222222222201', 'USER_CREATE', 'User', '22222222-2222-2222-2222-222222222203', '{"ip": "192.168.1.10"}'),
@@ -301,13 +301,9 @@ INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, details) V
 ('99999999-9999-9999-9999-999999999911', '22222222-2222-2222-2222-222222222211', 'USER_CREATE', 'User', '22222222-2222-2222-2222-222222222212', '{"ip": "192.168.1.10"}'),
 ('99999999-9999-9999-9999-999999999912', '22222222-2222-2222-2222-222222222211', 'USER_CREATE', 'User', '22222222-2222-2222-2222-222222222213', '{"ip": "192.168.1.10"}');
 
--- 10. INSERT SCHEDULES (new seed data)
+-- 10. SCHEDULES (new seed data)
 INSERT INTO schedules (id, guard_id, gate_id, start_time, end_time, status, created_by) VALUES
--- Bob Guard at Main Entrance next Monday
 ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa01', '22222222-2222-2222-2222-222222222202', '11111111-1111-1111-1111-111111111101', '2025-05-05 08:00:00+00', '2025-05-05 16:00:00+00', 'active', '22222222-2222-2222-2222-222222222201'),
--- Charlie Guard at Back Gate next Tuesday
 ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa02', '22222222-2222-2222-2222-222222222203', '11111111-1111-1111-1111-111111111102', '2025-05-06 08:00:00+00', '2025-05-06 16:00:00+00', 'active', '22222222-2222-2222-2222-222222222211'),
--- George Guard at Parking Gate A next Wednesday
 ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa03', '22222222-2222-2222-2222-222222222207', '11111111-1111-1111-1111-111111111103', '2025-05-07 06:00:00+00', '2025-05-07 14:00:00+00', 'active', '22222222-2222-2222-2222-222222222201'),
--- Leo Guard at Parking Gate B next Thursday
 ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa04', '22222222-2222-2222-2222-222222222212', '11111111-1111-1111-1111-111111111104', '2025-05-08 14:00:00+00', '2025-05-08 22:00:00+00', 'active', '22222222-2222-2222-2222-222222222211');

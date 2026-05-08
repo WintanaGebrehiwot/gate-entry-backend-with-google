@@ -14,6 +14,8 @@ type Config struct {
 	JWTSecret             string
 	AccessTokenExpiryMin  int // minutes, default 15
 	RefreshTokenExpiryDay int // days, default 30
+	UploadPath            string // directory to store uploaded files, default "./uploads"
+	BaseURL               string // public base URL for serving files, default "http://localhost:8080"
 }
 
 func Load() (*Config, error) {
@@ -35,12 +37,21 @@ func Load() (*Config, error) {
 		return val
 	}
 
+	getEnvStr := func(key string, defaultVal string) string {
+		if val := os.Getenv(key); val != "" {
+			return val
+		}
+		return defaultVal
+	}
+
 	config := &Config{
 		DatabaseURL:           os.Getenv("DATABASE_URL"),
 		Port:                  os.Getenv("PORT"),
 		JWTSecret:             os.Getenv("JWT_SECRET"),
 		AccessTokenExpiryMin:  getEnvInt("ACCESS_TOKEN_EXPIRY_MIN", 15),
 		RefreshTokenExpiryDay: getEnvInt("REFRESH_TOKEN_EXPIRY_DAY", 30),
+		UploadPath:            getEnvStr("UPLOAD_PATH", "./uploads"),
+		BaseURL:               getEnvStr("BASE_URL", "http://localhost:8080"),
 	}
 
 	return config, nil
