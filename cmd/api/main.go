@@ -192,6 +192,9 @@ func main() {
 			visitGroup.PATCH("/:id/extend", handlers.ExtendVisitHandler(visitRepo, auditLogRepo))
 		}
 
+		// Profile photo upload
+		protected.POST("/users/me/profile-photo", handlers.UploadProfilePhotoHandler(userRepo, cfg))
+
 		// ---------- Scan Events ----------
 		protected.POST("/scan", middleware.RequireRole("guard", "admin"), handlers.ProcessScanHandler(scanEventRepo, deviceRepo, userRepo, visitRepo))
 		protected.GET("/scan-events", handlers.ListScanEventsHandler(scanEventRepo))

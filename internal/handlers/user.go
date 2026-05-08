@@ -1,8 +1,12 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 
+	"gate_entry/internal/config"
 	"gate_entry/internal/helpers"
 	"gate_entry/internal/middleware"
 	"gate_entry/internal/models"
@@ -197,6 +201,98 @@ func GetMyDevicesHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc
 	}
 }
 
+// UploadProfilePhotoHandler godoc
+// @Summary      Upload profile photo
+// @Description  Uploads a profile photo for the authenticated user (multipart/form-data only)
+// @Tags         users
+// @Accept       multipart/form-data
+// @Produce      json
+// @Param        profile_photo  formData  file  true  "Profile photo image file"
+// @Success      200  {object}  response.ApiResponse{data=types.UserResponse}
+// @Failure      400  {object}  response.ApiResponse
+// @Failure      401  {object}  response.ApiResponse
+// @Failure      500  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/users/me/profile-photo [post]
+func UploadProfilePhotoHandler(
+	userRepo repository.UserRepository,
+	cfg *config.Config,
+) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		// Get authenticated user ID
+		userIDStr, ok := middleware.GetUserID(c)
+		if !ok {
+			response.Unauthorized(c, "Authentication required")
+			return
+		}
+		userID, err := uuid.Parse(userIDStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid user ID", "")
+			return
+		}
+
+		// Get user from DB
+		user, err := userRepo.GetByID(c.Request.Context(), userID)
+		if err != nil || user == nil {
+			response.NotFound(c, "User not found")
+			return
+		}
+
+		// Parse multipart form (max 5 MB)
+		if err := c.Request.ParseMultipartForm(5 << 20); err != nil {
+			response.ValidationError(c, "Failed to parse form data: "+err.Error(), "")
+			return
+		}
+
+		// Get the uploaded file
+		file, err := c.FormFile("profile_photo")
+		if err != nil {
+			response.ValidationError(c, "Profile photo is required", "profile_photo")
+			return
+		}
+
+		// Validate file type (optional but recommended)
+		contentType := file.Header.Get("Content-Type")
+		if contentType != "image/jpeg" && contentType != "image/jpg" && contentType != "image/png" && contentType != "image/webp" {
+			response.ValidationError(c, "Only JPEG, PNG, or WEBP images are allowed", "profile_photo")
+			return
+		}
+
+		// Create upload directory if not exists
+		uploadPath := cfg.UploadPath + "/profiles"
+		if err := os.MkdirAll(uploadPath, 0755); err != nil {
+			response.InternalError(c, "Failed to create upload directory")
+			return
+		}
+
+		// Generate unique filename
+		ext := filepath.Ext(file.Filename)
+		if ext == "" {
+			ext = ".jpg"
+		}
+		filename := uuid.New().String() + ext
+		dst := filepath.Join(uploadPath, filename)
+
+		// Save file
+		if err := c.SaveUploadedFile(file, dst); err != nil {
+			response.InternalError(c, "Failed to save profile photo")
+			return
+		}
+
+		// Build public URL
+		photoURL := fmt.Sprintf("%s/uploads/profiles/%s", cfg.BaseURL, filename)
+
+		// Update user's profile photo URL
+		user.ProfilePhotoURL = photoURL
+		if err := userRepo.Update(c.Request.Context(), user); err != nil {
+			response.InternalError(c, "Failed to update profile photo")
+			return
+		}
+
+		response.Success(c, "Profile photo updated", userToResponse(user))
+	}
+}
+
 // ---------- Admin User Management ----------
 
 // ListUsersHandler godoc
@@ -240,8 +336,10 @@ func ListUsersHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 // CreateUserHandler godoc
 // @Summary      Create a new user (admin only)
 // @Description  Creates a user with a specified role and an email/password account.
-//               Validates strict roles (employee, admin, guard) and cross-table uniqueness.
-//               Employee ID is optional – leave it empty to store as NULL.
+//
+//	Validates strict roles (employee, admin, guard) and cross-table uniqueness.
+//	Employee ID is optional – leave it empty to store as NULL.
+//
 // @Tags         users
 // @Accept       json
 // @Produce      json
@@ -703,9 +801,9 @@ func userToResponse(u *models.User) types.UserResponse {
 		Email:           u.ContactEmail,
 		PhoneNumber:     *u.PhoneNumber,
 		Role:            u.Role,
-		EmployeeID:      u.EmployeeID,          // *string – nil if absent
+		EmployeeID:      u.EmployeeID, // *string – nil if absent
 		NationalID:      u.NationalID,
-		ProfilePhotoURL: u.ProfilePhotoURL,    // now included
+		ProfilePhotoURL: u.ProfilePhotoURL, // now included
 		IsSuperAdmin:    u.IsSuperAdmin,
 		Permissions:     u.Permissions,
 	}
