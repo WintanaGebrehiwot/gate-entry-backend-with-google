@@ -13,6 +13,8 @@ import (
 	"gate_entry/internal/response"
 	"gate_entry/types"
 
+	"github.com/joho/godotenv"
+
 	// Swagger
 	_ "gate_entry/docs"
 
@@ -42,6 +44,22 @@ import (
 // @name Authorization
 
 func main() {
+	dir, _ := os.Getwd()
+	log.Println("WORKING DIR:", dir)
+
+	files, _ := os.ReadDir(".")
+	for _, f := range files {
+		log.Println("FILE:", f.Name())
+	}
+
+	err := godotenv.Overload()
+	if err != nil {
+		log.Println("❌ Failed to load .env:", err)
+	} else {
+		log.Println("✅ .env loaded")
+	}
+	log.Println("ENV GOOGLE_CLIENT_ID:", os.Getenv("GOOGLE_CLIENT_ID"))
+
 	// 1. Load configuration
 	cfg, err := config.Load()
 	if err != nil {
@@ -125,6 +143,9 @@ func main() {
 		authGroup.POST("/logout", handlers.LogoutHandler(sessionRepo))
 		authGroup.POST("/forgot-password", handlers.ForgotPasswordHandler(userRepo, passwordResetRepo))
 		authGroup.POST("/reset-password", handlers.ResetPasswordHandler(userRepo, passwordResetRepo))
+		authGroup.GET("/google/login", handlers.GoogleLoginHandler())
+		authGroup.GET("/google/callback", handlers.GoogleCallbackHandler(cfg, accountRepo, userRepo))
+
 	}
 
 	// 6. Protected routes (require valid JWT)
