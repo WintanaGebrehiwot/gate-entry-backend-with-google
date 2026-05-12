@@ -144,8 +144,8 @@ func main() {
 		authGroup.POST("/forgot-password", handlers.ForgotPasswordHandler(userRepo, passwordResetRepo))
 		authGroup.POST("/reset-password", handlers.ResetPasswordHandler(userRepo, passwordResetRepo))
 		authGroup.GET("/google/login", handlers.GoogleLoginHandler())
-		authGroup.GET("/google/callback", handlers.GoogleCallbackHandler(cfg, accountRepo, userRepo))
-
+		// ✅ Pass sessionRepo to GoogleCallbackHandler
+		authGroup.GET("/google/callback", handlers.GoogleCallbackHandler(cfg, accountRepo, userRepo, sessionRepo))
 	}
 
 	// 6. Protected routes (require valid JWT)

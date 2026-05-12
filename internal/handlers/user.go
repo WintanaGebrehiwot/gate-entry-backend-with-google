@@ -795,16 +795,22 @@ func UpdateUserPermissionsHandler(userRepo repository.UserRepository) gin.Handle
 
 // ---------- Helpers ----------
 func userToResponse(u *models.User) types.UserResponse {
-	return types.UserResponse{
-		ID:              u.ID,
-		FullName:        u.FullName,
-		Email:           u.ContactEmail,
-		PhoneNumber:     *u.PhoneNumber,
-		Role:            u.Role,
-		EmployeeID:      u.EmployeeID, // *string – nil if absent
-		NationalID:      u.NationalID,
-		ProfilePhotoURL: u.ProfilePhotoURL, // now included
-		IsSuperAdmin:    u.IsSuperAdmin,
-		Permissions:     u.Permissions,
-	}
+    // Safely handle nil PhoneNumber
+    phoneNumber := ""
+    if u.PhoneNumber != nil {
+        phoneNumber = *u.PhoneNumber
+    }
+
+    return types.UserResponse{
+        ID:              u.ID,
+        FullName:        u.FullName,
+        Email:           u.ContactEmail,
+        PhoneNumber:     phoneNumber,
+        Role:            u.Role,
+        EmployeeID:      u.EmployeeID,
+        NationalID:      u.NationalID,
+        ProfilePhotoURL: u.ProfilePhotoURL,
+        IsSuperAdmin:    u.IsSuperAdmin,
+        Permissions:     u.Permissions,
+    }
 }
