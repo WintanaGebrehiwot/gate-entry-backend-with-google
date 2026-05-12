@@ -166,3 +166,17 @@ func (r *scanEventRepo) CountToday(ctx context.Context) (int64, error) {
 		Count(&count).Error
 	return count, err
 }
+
+// CountTodayByAction returns the number of scan events of a given action (e.g. "entry"/"exit") today.
+func (r *scanEventRepo) CountTodayByAction(ctx context.Context, action string) (int64, error) {
+	var count int64
+	now := time.Now()
+	startOfDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	endOfDay := startOfDay.Add(24 * time.Hour)
+
+	err := r.db.WithContext(ctx).
+		Model(&models.ScanEvent{}).
+		Where("timestamp BETWEEN ? AND ? AND action = ?", startOfDay, endOfDay, action).
+		Count(&count).Error
+	return count, err
+}

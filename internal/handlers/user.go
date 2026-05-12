@@ -1,12 +1,18 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
+
+	"gate_entry/internal/config"
 	"gate_entry/internal/helpers"
 	"gate_entry/internal/middleware"
 	"gate_entry/internal/models"
 	"gate_entry/internal/repository"
 	"gate_entry/internal/response"
+	"gate_entry/types"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -20,7 +26,7 @@ import (
 // @Description  Returns the profile of the currently authenticated user
 // @Tags         users
 // @Produce      json
-// @Success      200  {object}  response.ApiResponse{data=UserResponse}
+// @Success      200  {object}  response.ApiResponse{data=types.UserResponse}
 // @Failure      401  {object}  response.ApiResponse
 // @Failure      404  {object}  response.ApiResponse
 // @Security     BearerAuth
@@ -54,7 +60,7 @@ func GetProfileHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 // @Accept       json
 // @Produce      json
 // @Param        request  body      models.User  true  "User profile fields"
-// @Success      200      {object}  response.ApiResponse{data=UserResponse}
+// @Success      200      {object}  response.ApiResponse{data=types.UserResponse}
 // @Failure      400      {object}  response.ApiResponse
 // @Failure      401      {object}  response.ApiResponse
 // @Failure      404      {object}  response.ApiResponse
@@ -104,7 +110,7 @@ func UpdateProfileHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 // @Accept       json
 // @Produce      json
 // @Param        request  body      object{password=string,full_name=string,phone_number=string,profile_photo_url=string}  false  "Fields to update"
-// @Success      200      {object}  response.ApiResponse{data=UserResponse}
+// @Success      200      {object}  response.ApiResponse{data=types.UserResponse}
 // @Failure      400      {object}  response.ApiResponse
 // @Failure      401      {object}  response.ApiResponse
 // @Failure      404      {object}  response.ApiResponse
@@ -163,7 +169,7 @@ func PatchProfileHandler(userRepo repository.UserRepository, accountRepo reposit
 // @Summary      Get own registered devices
 // @Tags         users
 // @Produce      json
-// @Success      200  {object}  response.ApiResponse{data=[]models.Device}
+// @Success      200  {object}  response.ApiResponse{data=[]types.DeviceResponse}
 // @Failure      401  {object}  response.ApiResponse
 // @Security     BearerAuth
 // @Router       /api/v1/users/me/devices [get]
@@ -185,7 +191,105 @@ func GetMyDevicesHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc
 			response.InternalError(c, "Failed to fetch devices")
 			return
 		}
-		response.Success(c, "Devices fetched", devices)
+
+		// Convert to response type
+		out := make([]types.DeviceResponse, len(devices))
+		for i, d := range devices {
+			out[i] = deviceToResponse(&d)
+		}
+		response.Success(c, "Devices fetched", out)
+	}
+}
+
+// UploadProfilePhotoHandler godoc
+// @Summary      Upload profile photo
+// @Description  Uploads a profile photo for the authenticated user (multipart/form-data only)
+// @Tags         users
+// @Accept       multipart/form-data
+// @Produce      json
+// @Param        profile_photo  formData  file  true  "Profile photo image file"
+// @Success      200  {object}  response.ApiResponse{data=types.UserResponse}
+// @Failure      400  {object}  response.ApiResponse
+// @Failure      401  {object}  response.ApiResponse
+// @Failure      500  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/users/me/profile-photo [post]
+func UploadProfilePhotoHandler(
+	userRepo repository.UserRepository,
+	cfg *config.Config,
+) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		// Get authenticated user ID
+		userIDStr, ok := middleware.GetUserID(c)
+		if !ok {
+			response.Unauthorized(c, "Authentication required")
+			return
+		}
+		userID, err := uuid.Parse(userIDStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid user ID", "")
+			return
+		}
+
+		// Get user from DB
+		user, err := userRepo.GetByID(c.Request.Context(), userID)
+		if err != nil || user == nil {
+			response.NotFound(c, "User not found")
+			return
+		}
+
+		// Parse multipart form (max 5 MB)
+		if err := c.Request.ParseMultipartForm(5 << 20); err != nil {
+			response.ValidationError(c, "Failed to parse form data: "+err.Error(), "")
+			return
+		}
+
+		// Get the uploaded file
+		file, err := c.FormFile("profile_photo")
+		if err != nil {
+			response.ValidationError(c, "Profile photo is required", "profile_photo")
+			return
+		}
+
+		// Validate file type (optional but recommended)
+		contentType := file.Header.Get("Content-Type")
+		if contentType != "image/jpeg" && contentType != "image/jpg" && contentType != "image/png" && contentType != "image/webp" {
+			response.ValidationError(c, "Only JPEG, PNG, or WEBP images are allowed", "profile_photo")
+			return
+		}
+
+		// Create upload directory if not exists
+		uploadPath := cfg.UploadPath + "/profiles"
+		if err := os.MkdirAll(uploadPath, 0755); err != nil {
+			response.InternalError(c, "Failed to create upload directory")
+			return
+		}
+
+		// Generate unique filename
+		ext := filepath.Ext(file.Filename)
+		if ext == "" {
+			ext = ".jpg"
+		}
+		filename := uuid.New().String() + ext
+		dst := filepath.Join(uploadPath, filename)
+
+		// Save file
+		if err := c.SaveUploadedFile(file, dst); err != nil {
+			response.InternalError(c, "Failed to save profile photo")
+			return
+		}
+
+		// Build public URL
+		photoURL := fmt.Sprintf("%s/uploads/profiles/%s", cfg.BaseURL, filename)
+
+		// Update user's profile photo URL
+		user.ProfilePhotoURL = photoURL
+		if err := userRepo.Update(c.Request.Context(), user); err != nil {
+			response.InternalError(c, "Failed to update profile photo")
+			return
+		}
+
+		response.Success(c, "Profile photo updated", userToResponse(user))
 	}
 }
 
@@ -197,7 +301,7 @@ func GetMyDevicesHandler(deviceRepo repository.DeviceRepository) gin.HandlerFunc
 // @Produce      json
 // @Param        page   query     int  false  "Page number"     default(1)
 // @Param        limit  query     int  false  "Items per page"  default(20)
-// @Success      200    {object}  response.ApiResponse{data=[]UserResponse}
+// @Success      200    {object}  response.ApiResponse{data=[]types.UserResponse}
 // @Failure      500    {object}  response.ApiResponse
 // @Security     BearerAuth
 // @Router       /api/v1/users [get]
@@ -210,7 +314,7 @@ func ListUsersHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 			return
 		}
 
-		responseData := make([]UserResponse, len(users))
+		responseData := make([]types.UserResponse, len(users))
 		for i, u := range users {
 			responseData[i] = userToResponse(&u)
 		}
@@ -231,30 +335,36 @@ func ListUsersHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 
 // CreateUserHandler godoc
 // @Summary      Create a new user (admin only)
-// @Description  Creates a user with a specified role and an associated email/password account.
-//               If no password is supplied, a default password "Hello@123456" is assigned.
+// @Description  Creates a user with a specified role and an email/password account.
+//
+//	Validates strict roles (employee, admin, guard) and cross-table uniqueness.
+//	Employee ID is optional – leave it empty to store as NULL.
+//
 // @Tags         users
 // @Accept       json
 // @Produce      json
-// @Param        request  body      object{full_name=string,email=string,password=string,phone_number=string,employee_id=string,role=string}  true  "User details"
-// @Success      201      {object}  response.ApiResponse{data=UserResponse}
+// @Param        request  body      types.CreateUserRequest  true  "User details"
+// @Success      201      {object}  response.ApiResponse{data=types.UserResponse}
 // @Failure      400      {object}  response.ApiResponse
 // @Failure      409      {object}  response.ApiResponse
 // @Failure      500      {object}  response.ApiResponse
 // @Security     BearerAuth
 // @Router       /api/v1/users [post]
-func CreateUserHandler(userRepo repository.UserRepository, accountRepo repository.AccountRepository) gin.HandlerFunc {
+func CreateUserHandler(
+	userRepo repository.UserRepository,
+	accountRepo repository.AccountRepository,
+	visitorRepo repository.VisitorRepository,
+) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		var req struct {
-			FullName    string `json:"full_name" binding:"required"`
-			Email       string `json:"email" binding:"required,email"`
-			Password    string `json:"password" binding:"omitempty,min=6"` // optional
-			PhoneNumber string `json:"phone_number"`
-			EmployeeID  string `json:"employee_id" binding:"required"`
-			Role        string `json:"role"`
-		}
+		var req types.CreateUserRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
 			response.ValidationError(c, err.Error(), "")
+			return
+		}
+
+		// Strict role validation
+		if req.Role != "" && !types.IsValidRole(req.Role) {
+			response.ValidationError(c, "Invalid role; allowed: employee, admin, guard", "role")
 			return
 		}
 
@@ -263,27 +373,27 @@ func CreateUserHandler(userRepo repository.UserRepository, accountRepo repositor
 			req.Password = "Hello@123456"
 		}
 
-		// Check email uniqueness
+		// Cross-table uniqueness validation
+		if err := validateUniqueFields(c.Request.Context(), userRepo, visitorRepo,
+			req.Email, req.PhoneNumber, req.NationalID); err != nil {
+			response.Error(c, http.StatusConflict, err.Error(), "DUPLICATE_FIELD", err.Error(), "")
+			return
+		}
+
+		// Check email uniqueness (redundant but safe)
 		existing, _ := userRepo.GetByEmail(c.Request.Context(), req.Email)
 		if existing != nil {
 			response.Error(c, http.StatusConflict, "Email already registered", "EMAIL_EXISTS", "Email already registered", "email")
 			return
 		}
 
-		// Check phone number uniqueness (if provided)
-		if req.PhoneNumber != "" {
-			existingPhone, _ := userRepo.GetByPhoneNumber(c.Request.Context(), req.PhoneNumber)
-			if existingPhone != nil {
-				response.Error(c, http.StatusConflict, "Phone number already registered", "PHONE_EXISTS", "Phone number already registered", "phone_number")
+		// Check employee ID uniqueness only if provided
+		if req.EmployeeID != "" {
+			existingEmp, _ := userRepo.GetByEmployeeID(c.Request.Context(), req.EmployeeID)
+			if existingEmp != nil {
+				response.Error(c, http.StatusConflict, "Employee ID already exists", "EMPLOYEE_ID_EXISTS", "Employee ID already registered", "employee_id")
 				return
 			}
-		}
-
-		// Check employee ID uniqueness
-		existingEmp, _ := userRepo.GetByEmployeeID(c.Request.Context(), req.EmployeeID)
-		if existingEmp != nil {
-			response.Error(c, http.StatusConflict, "Employee ID already exists", "EMPLOYEE_ID_EXISTS", "Employee ID already registered", "employee_id")
-			return
 		}
 
 		// Hash password
@@ -294,27 +404,31 @@ func CreateUserHandler(userRepo repository.UserRepository, accountRepo repositor
 		}
 		hashedStr := string(hashedPassword)
 
-		// Default role
 		role := req.Role
 		if role == "" {
-			role = "employee"
+			role = types.RoleEmployee
 		}
 
-		// Create user
 		user := &models.User{
 			FullName:     req.FullName,
-			PhoneNumber:  req.PhoneNumber,
+			PhoneNumber:  &req.PhoneNumber,
 			ContactEmail: req.Email,
 			Role:         role,
-			EmployeeID:   req.EmployeeID,
 			IsActive:     true,
 		}
+		// Optional employee ID – set pointer or leave nil
+		if req.EmployeeID != "" {
+			user.EmployeeID = &req.EmployeeID
+		}
+		if req.NationalID != "" {
+			user.NationalID = &req.NationalID
+		}
+
 		if err := userRepo.Create(c.Request.Context(), user); err != nil {
 			response.InternalError(c, "Failed to create user")
 			return
 		}
 
-		// Create email account
 		account := &models.Account{
 			UserID:         user.ID,
 			Provider:       "email",
@@ -336,7 +450,7 @@ func CreateUserHandler(userRepo repository.UserRepository, accountRepo repositor
 // @Tags         users
 // @Produce      json
 // @Param        id   path      string  true  "User ID"
-// @Success      200  {object}  response.ApiResponse{data=UserResponse}
+// @Success      200  {object}  response.ApiResponse{data=types.UserResponse}
 // @Failure      400  {object}  response.ApiResponse
 // @Failure      404  {object}  response.ApiResponse
 // @Security     BearerAuth
@@ -365,7 +479,7 @@ func GetUserHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 // @Produce      json
 // @Param        id       path      string       true  "User ID"
 // @Param        request  body      models.User  true  "User fields"
-// @Success      200      {object}  response.ApiResponse{data=UserResponse}
+// @Success      200      {object}  response.ApiResponse{data=types.UserResponse}
 // @Failure      400      {object}  response.ApiResponse
 // @Failure      404      {object}  response.ApiResponse
 // @Security     BearerAuth
@@ -390,6 +504,12 @@ func UpdateUserHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 			return
 		}
 
+		// Validate role if changed
+		if updates.Role != "" && !types.IsValidRole(updates.Role) {
+			response.ValidationError(c, "Invalid role; allowed: employee, admin, guard", "role")
+			return
+		}
+
 		user.FullName = updates.FullName
 		user.PhoneNumber = updates.PhoneNumber
 		user.Role = updates.Role
@@ -410,7 +530,7 @@ func UpdateUserHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 // @Produce      json
 // @Param        id       path      string  true  "User ID"
 // @Param        request  body      object  true  "Fields to update"
-// @Success      200      {object}  response.ApiResponse{data=UserResponse}
+// @Success      200      {object}  response.ApiResponse{data=types.UserResponse}
 // @Failure      400      {object}  response.ApiResponse
 // @Failure      404      {object}  response.ApiResponse
 // @Security     BearerAuth
@@ -428,6 +548,15 @@ func PatchUserHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 			response.ValidationError(c, err.Error(), "")
 			return
 		}
+
+		// If role is provided, validate it
+		if roleVal, ok := req["role"].(string); ok && roleVal != "" {
+			if !types.IsValidRole(roleVal) {
+				response.ValidationError(c, "Invalid role; allowed: employee, admin, guard", "role")
+				return
+			}
+		}
+
 		if err := userRepo.UpdateFields(c.Request.Context(), id, req); err != nil {
 			response.InternalError(c, "Failed to update user")
 			return
@@ -439,13 +568,13 @@ func PatchUserHandler(userRepo repository.UserRepository) gin.HandlerFunc {
 
 // PromoteUserHandler godoc
 // @Summary      Change user role (admin only)
-// @Description  Promotes or changes the role of a user (e.g., employee to admin)
+// @Description  Promotes or changes the role of a user; validates the new role is allowed.
 // @Tags         users
 // @Accept       json
 // @Produce      json
 // @Param        id       path      string  true  "User ID"
 // @Param        request  body      object{role=string}  true  "New role"
-// @Success      200      {object}  response.ApiResponse{data=UserResponse}
+// @Success      200      {object}  response.ApiResponse{data=types.UserResponse}
 // @Failure      400      {object}  response.ApiResponse
 // @Failure      404      {object}  response.ApiResponse
 // @Security     BearerAuth
@@ -458,9 +587,16 @@ func PromoteUserHandler(userRepo repository.UserRepository, auditRepo repository
 			response.ValidationError(c, "Invalid user ID", "id")
 			return
 		}
-		var req struct{ Role string `json:"role" binding:"required"` }
+		var req struct {
+			Role string `json:"role" binding:"required"`
+		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			response.ValidationError(c, err.Error(), "role")
+			return
+		}
+
+		if !types.IsValidRole(req.Role) {
+			response.ValidationError(c, "Invalid role; allowed: employee, admin, guard", "role")
 			return
 		}
 
@@ -532,13 +668,143 @@ func DeactivateUserHandler(userRepo repository.UserRepository, auditRepo reposit
 	}
 }
 
+// GetUserPermissionsHandler godoc
+// @Summary      Get user permissions
+// @Description  Returns the permission set of a specific user. Requires `manage_users` permission.
+// @Tags         users
+// @Produce      json
+// @Param        id   path      string  true  "User ID"
+// @Success      200  {object}  response.ApiResponse{data=models.JSONB}
+// @Failure      400  {object}  response.ApiResponse
+// @Failure      403  {object}  response.ApiResponse
+// @Failure      404  {object}  response.ApiResponse
+// @Failure      500  {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/users/{id}/permissions [get]
+func GetUserPermissionsHandler(userRepo repository.UserRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if !middleware.HasPermission(c, types.PermManageUsers) {
+			response.Forbidden(c, "Insufficient permissions")
+			return
+		}
+
+		idStr := c.Param("id")
+		id, err := uuid.Parse(idStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid user ID", "id")
+			return
+		}
+
+		user, err := userRepo.GetByID(c.Request.Context(), id)
+		if err != nil || user == nil {
+			response.NotFound(c, "User not found")
+			return
+		}
+
+		response.Success(c, "Permissions fetched", user.Permissions)
+	}
+}
+
+// UpdateUserPermissionsHandler godoc
+// @Summary      Update user permissions
+// @Description  Replaces the permission set for a user. **Super admins** can grant any permission, including `super_admin`. Users with `manage_users` can set only normal permissions (they cannot grant `super_admin`). Permissions are defined as key/value pairs where the value is `true` or `false`.
+// @Tags         users
+// @Accept       json
+// @Produce      json
+// @Param        id       path      string                         true  "User ID"
+// @Param        request  body      types.UpdatePermissionsRequest true  "Permissions to set"
+// @Success      200      {object}  response.ApiResponse{data=models.JSONB}
+// @Failure      400      {object}  response.ApiResponse
+// @Failure      401      {object}  response.ApiResponse
+// @Failure      403      {object}  response.ApiResponse
+// @Failure      404      {object}  response.ApiResponse
+// @Failure      500      {object}  response.ApiResponse
+// @Security     BearerAuth
+// @Router       /api/v1/users/{id}/permissions [put]
+func UpdateUserPermissionsHandler(userRepo repository.UserRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		currentUser, _ := middleware.GetUser(c)
+		if currentUser == nil {
+			response.Unauthorized(c, "Authentication required")
+			return
+		}
+
+		// Only super admin or user with manage_users can change permissions
+		if !currentUser.IsSuperAdmin && !middleware.HasPermission(c, types.PermManageUsers) {
+			response.Forbidden(c, "Insufficient permissions")
+			return
+		}
+
+		targetIDStr := c.Param("id")
+		targetID, err := uuid.Parse(targetIDStr)
+		if err != nil {
+			response.ValidationError(c, "Invalid user ID", "id")
+			return
+		}
+
+		var req types.UpdatePermissionsRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			response.ValidationError(c, err.Error(), "permissions")
+			return
+		}
+
+		// Validate permission keys are valid
+		for k := range req.Permissions {
+			valid := false
+			for _, p := range types.AllPermissions {
+				if k == p {
+					valid = true
+					break
+				}
+			}
+			if !valid && k != types.PermSuperAdmin {
+				response.ValidationError(c, "Invalid permission: "+k, "permissions")
+				return
+			}
+		}
+
+		// Non-super admin cannot grant super_admin permission
+		if !currentUser.IsSuperAdmin {
+			if _, ok := req.Permissions[types.PermSuperAdmin]; ok {
+				response.Forbidden(c, "Only super admin can grant super_admin permission")
+				return
+			}
+		}
+
+		user, err := userRepo.GetByID(c.Request.Context(), targetID)
+		if err != nil || user == nil {
+			response.NotFound(c, "User not found")
+			return
+		}
+
+		// Build JSONB with only bool values
+		newPerms := make(models.JSONB)
+		for k, v := range req.Permissions {
+			newPerms[k] = v
+		}
+		user.Permissions = newPerms
+
+		if err := userRepo.Update(c.Request.Context(), user); err != nil {
+			response.InternalError(c, "Failed to update permissions")
+			return
+		}
+
+		response.Success(c, "Permissions updated", user.Permissions)
+	}
+}
+
 // ---------- Helpers ----------
-func userToResponse(u *models.User) UserResponse {
-	return UserResponse{
-		ID:         u.ID,
-		FullName:   u.FullName,
-		Email:      u.ContactEmail,
-		Role:       u.Role,
-		EmployeeID: u.EmployeeID,
+func userToResponse(u *models.User) types.UserResponse {
+	return types.UserResponse{
+		ID:              u.ID,
+		FullName:        u.FullName,
+		Email:           u.ContactEmail,
+		PhoneNumber:     *u.PhoneNumber,
+		Role:            u.Role,
+		EmployeeID:      u.EmployeeID, // *string – nil if absent
+		NationalID:      u.NationalID,
+		ProfilePhotoURL: u.ProfilePhotoURL, // now included
+		IsSuperAdmin:    u.IsSuperAdmin,
+		Permissions:     u.Permissions,
 	}
 }

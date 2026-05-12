@@ -11,6 +11,9 @@ import (
 	"gate_entry/internal/middleware"
 	"gate_entry/internal/repository"
 	"gate_entry/internal/response"
+	"gate_entry/types"
+
+	"github.com/joho/godotenv"
 
 	// Swagger
 	_ "gate_entry/docs"
@@ -41,6 +44,22 @@ import (
 // @name Authorization
 
 func main() {
+	dir, _ := os.Getwd()
+	log.Println("WORKING DIR:", dir)
+
+	files, _ := os.ReadDir(".")
+	for _, f := range files {
+		log.Println("FILE:", f.Name())
+	}
+
+	err := godotenv.Overload()
+	if err != nil {
+		log.Println("❌ Failed to load .env:", err)
+	} else {
+		log.Println("✅ .env loaded")
+	}
+	log.Println("ENV GOOGLE_CLIENT_ID:", os.Getenv("GOOGLE_CLIENT_ID"))
+
 	// 1. Load configuration
 	cfg, err := config.Load()
 	if err != nil {
@@ -71,12 +90,17 @@ func main() {
 	scanEventRepo := repository.NewScanEventRepository(db)
 	auditLogRepo := repository.NewAuditLogRepository(db)
 	passwordResetRepo := repository.NewPasswordResetTokenRepository(db)
+	sessionRepo := repository.NewSessionRepository(db)
+	scheduleRepo := repository.NewScheduleRepository(db)
 
 	// 4. Setup Gin router
 	router := gin.Default()
 	router.SetTrustedProxies(nil)
 
-	// CORS middleware
+	// Serve static files (uploaded images)
+	router.Static("/uploads", "./uploads")
+
+	// CORS middleware – AllowCredentials must be true for cookies
 	router.Use(cors.New(cors.Config{
 		AllowOrigins: []string{
 			"http://localhost:3000",
@@ -97,7 +121,7 @@ func main() {
 		ExposeHeaders: []string{
 			"Content-Length",
 		},
-		AllowCredentials: true,
+		AllowCredentials: true, // required for cookies
 		MaxAge:           12 * time.Hour,
 	}))
 
@@ -113,10 +137,15 @@ func main() {
 	// 5. Public routes (no authentication)
 	authGroup := router.Group("/auth")
 	{
-		authGroup.POST("/register", handlers.RegisterHandler(userRepo, accountRepo))
-		authGroup.POST("/login", handlers.LoginHandler(cfg, userRepo, accountRepo))
+		authGroup.POST("/register", handlers.RegisterHandler(userRepo, accountRepo, visitorRepo))
+		authGroup.POST("/login", handlers.LoginHandler(cfg, userRepo, accountRepo, sessionRepo))
+		authGroup.POST("/refresh", handlers.RefreshTokenHandler(cfg, userRepo, sessionRepo))
+		authGroup.POST("/logout", handlers.LogoutHandler(sessionRepo))
 		authGroup.POST("/forgot-password", handlers.ForgotPasswordHandler(userRepo, passwordResetRepo))
 		authGroup.POST("/reset-password", handlers.ResetPasswordHandler(userRepo, passwordResetRepo))
+		authGroup.GET("/google/login", handlers.GoogleLoginHandler())
+		authGroup.GET("/google/callback", handlers.GoogleCallbackHandler(cfg, accountRepo, userRepo))
+
 	}
 
 	// 6. Protected routes (require valid JWT)
@@ -131,12 +160,16 @@ func main() {
 
 		// ---------- User Management (admin only) ----------
 		protected.GET("/users", middleware.RequireRole("admin"), handlers.ListUsersHandler(userRepo))
-		protected.POST("/users", middleware.RequireRole("admin"), handlers.CreateUserHandler(userRepo, accountRepo))
+		protected.POST("/users", middleware.RequireRole("admin"), handlers.CreateUserHandler(userRepo, accountRepo, visitorRepo))
 		protected.GET("/users/:id", middleware.RequireRole("admin"), handlers.GetUserHandler(userRepo))
 		protected.PUT("/users/:id", middleware.RequireRole("admin"), handlers.UpdateUserHandler(userRepo))
 		protected.PATCH("/users/:id", middleware.RequireRole("admin"), handlers.PatchUserHandler(userRepo))
 		protected.POST("/users/:id/promote", middleware.RequireRole("admin"), handlers.PromoteUserHandler(userRepo, auditLogRepo))
 		protected.POST("/users/:id/deactivate", middleware.RequireRole("admin"), handlers.DeactivateUserHandler(userRepo, auditLogRepo))
+
+		// ---------- Permissions Management ----------
+		protected.GET("/users/:id/permissions", middleware.RequirePermission(types.PermManageUsers), handlers.GetUserPermissionsHandler(userRepo))
+		protected.PUT("/users/:id/permissions", middleware.RequireRole("admin"), handlers.UpdateUserPermissionsHandler(userRepo))
 
 		// ---------- Gates ----------
 		protected.GET("/gates", handlers.ListGatesHandler(gateRepo))
@@ -149,7 +182,7 @@ func main() {
 		// ---------- Devices ----------
 		protected.GET("/devices", handlers.ListDevicesHandler(deviceRepo))
 		protected.GET("/devices/pending", middleware.RequireRole("admin", "security_manager"), handlers.ListPendingDevicesHandler(deviceRepo))
-		protected.POST("/devices", handlers.RegisterDeviceHandler(deviceRepo))
+		protected.POST("/devices", handlers.RegisterDeviceHandler(deviceRepo, cfg))
 		protected.GET("/devices/:id", handlers.GetDeviceHandler(deviceRepo))
 		protected.PUT("/devices/:id", middleware.RequireRole("admin"), handlers.UpdateDeviceHandler(deviceRepo))
 		protected.PATCH("/devices/:id", handlers.PatchDeviceHandler(deviceRepo))
@@ -162,10 +195,10 @@ func main() {
 		visitorGroup.Use(middleware.RequireRole("guard", "admin"))
 		{
 			visitorGroup.GET("", handlers.ListVisitorsHandler(visitorRepo))
-			visitorGroup.POST("", handlers.CreateVisitorHandler(visitorRepo))
+			visitorGroup.POST("", handlers.CreateVisitorHandler(visitorRepo, userRepo))
 			visitorGroup.GET("/:id", handlers.GetVisitorHandler(visitorRepo))
-			visitorGroup.PUT("/:id", handlers.UpdateVisitorHandler(visitorRepo))
-			visitorGroup.PATCH("/:id", handlers.PatchVisitorHandler(visitorRepo))
+			visitorGroup.PUT("/:id", handlers.UpdateVisitorHandler(visitorRepo, userRepo))
+			visitorGroup.PATCH("/:id", handlers.PatchVisitorHandler(visitorRepo, userRepo))
 			visitorGroup.POST("/:id/blacklist", middleware.RequireRole("admin", "security_manager"), handlers.BlacklistVisitorHandler(visitorRepo, auditLogRepo))
 		}
 
@@ -180,6 +213,9 @@ func main() {
 			visitGroup.PATCH("/:id/extend", handlers.ExtendVisitHandler(visitRepo, auditLogRepo))
 		}
 
+		// Profile photo upload
+		protected.POST("/users/me/profile-photo", handlers.UploadProfilePhotoHandler(userRepo, cfg))
+
 		// ---------- Scan Events ----------
 		protected.POST("/scan", middleware.RequireRole("guard", "admin"), handlers.ProcessScanHandler(scanEventRepo, deviceRepo, userRepo, visitRepo))
 		protected.GET("/scan-events", handlers.ListScanEventsHandler(scanEventRepo))
@@ -189,10 +225,24 @@ func main() {
 		// ---------- Dashboard (admin only) ----------
 		protected.GET("/dashboard/stats", middleware.RequireRole("admin"), handlers.DashboardStatsHandler(deviceRepo, visitRepo, scanEventRepo))
 		protected.GET("/dashboard/recent-scans", middleware.RequireRole("admin"), handlers.RecentScansHandler(scanEventRepo))
+		protected.GET("/dashboard/daily-log-stats", middleware.RequireRole("admin"), handlers.DailyLogStatsHandler(scanEventRepo))
 
 		// ---------- Audit Logs (admin only) ----------
 		protected.GET("/audit-logs", middleware.RequireRole("admin"), handlers.ListAuditLogsHandler(auditLogRepo))
 		protected.GET("/audit-logs/:id", middleware.RequireRole("admin"), handlers.GetAuditLogHandler(auditLogRepo))
+
+		// ---------- Schedules ----------
+		scheduleGroup := protected.Group("/schedules")
+		scheduleGroup.Use(middleware.RequirePermission(types.PermManageSchedules))
+		{
+			scheduleGroup.GET("", handlers.ListSchedulesHandler(scheduleRepo))
+			scheduleGroup.POST("", handlers.CreateScheduleHandler(scheduleRepo, userRepo, gateRepo))
+			scheduleGroup.GET("/:id", handlers.GetScheduleHandler(scheduleRepo))
+			scheduleGroup.PATCH("/:id", handlers.UpdateScheduleHandler(scheduleRepo))
+			scheduleGroup.DELETE("/:id", handlers.DeleteScheduleHandler(scheduleRepo))
+		}
+		// Guards can see their own schedules
+		protected.GET("/guards/me/schedules", middleware.RequireRole("guard"), handlers.GetMySchedulesHandler(scheduleRepo))
 	}
 
 	// 7. Start server
